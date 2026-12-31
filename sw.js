@@ -1,5 +1,5 @@
-const CACHE_NAME = 'buildrx-v4';
-const ASSETS = ['./', './index.html', './styles.css', './app.js', './manifest.json', './icon.svg'];
+const CACHE_NAME = 'buildrx-v5';
+const ASSETS = ['./', './index.html', './styles.css', './app.js', './manifest.json', './logo.png', './icon.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
