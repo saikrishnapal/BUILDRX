@@ -7,6 +7,8 @@
 
   /* ---------- Constants & Storage Keys ---------- */
   const STORAGE_ENTRIES = 'buildrx_entries_v1';
+  const STORAGE_GUEST_ENTRIES = 'buildrx_guest_entries_v1';
+  const STORAGE_AUTH = 'buildrx_auth_v1';
   const STORAGE_SETTINGS = 'buildrx_settings_v1';
   const STORAGE_SUGGESTIONS = 'buildrx_suggestions_v1';
   const STORAGE_INIT = 'buildrx_initialized_v1';
@@ -180,6 +182,11 @@
   };
 
   /* ---------- Persistence ---------- */
+  function getEntriesKey() {
+    if (authSession && authSession.mode === 'guest') return STORAGE_GUEST_ENTRIES;
+    return STORAGE_ENTRIES;
+  }
+
   function loadState() {
     try {
       const savedSettings = localStorage.getItem(STORAGE_SETTINGS);
@@ -192,14 +199,15 @@
         if (Array.isArray(parsed.materials)) state.suggestions.materials = parsed.materials;
         if (Array.isArray(parsed.suppliers)) state.suggestions.suppliers = parsed.suppliers;
       }
-      const initialized = localStorage.getItem(STORAGE_INIT);
-      const savedEntries = localStorage.getItem(STORAGE_ENTRIES);
+      const key = getEntriesKey();
+      const savedEntries = localStorage.getItem(key);
       if (savedEntries) {
         state.entries = JSON.parse(savedEntries);
-      } else if (!initialized) {
+      } else if (authSession && authSession.mode === 'guest') {
         state.entries = createDemoEntries();
         saveEntries();
-        localStorage.setItem(STORAGE_INIT, '1');
+      } else {
+        state.entries = [];
       }
     } catch (err) {
       console.warn('Could not load saved data:', err);
@@ -208,7 +216,7 @@
 
   function saveEntries() {
     try {
-      localStorage.setItem(STORAGE_ENTRIES, JSON.stringify(state.entries));
+      localStorage.setItem(getEntriesKey(), JSON.stringify(state.entries));
       localStorage.setItem(STORAGE_INIT, '1');
     } catch (err) {
       showToast('Storage full — please export backup');
@@ -2302,10 +2310,234 @@
 
   /* ---------- Live Cloud Sync (Vercel + Neon Postgres) ---------- */
   const CLOUD_API = '/api/entries';
-  const cloudEnabled = location.protocol === 'http:' || location.protocol === 'https:';
+  const authScreen = document.getElementById('auth-screen');
+  const appShell = document.getElementById('app-shell');
+  const authError = document.getElementById('auth-error');
+  const drawerUser = document.getElementById('drawer-user');
+  const googleSignInBtn = document.getElementById('btn-google-signin');
+  const guestModeBtn = document.getElementById('btn-guest-mode');
+  const googleContainer = document.getElementById('google-signin-container');
+
+  let authSession = null; // { mode: 'guest' } | { mode: 'google', token, user: { name, email, picture } }
+  let googleClientId = '';
+  let syncTimerId = null;
   let lastCloudSignature = '';
   let syncInFlight = false;
-  let syncStateLabel = cloudEnabled ? 'Connecting…' : 'Local only';
+  let syncStateLabel = 'Guest • Local';
+
+  function isCloudActive() {
+    return Boolean(
+      authSession &&
+      authSession.mode === 'google' &&
+      authSession.token &&
+      (location.protocol === 'http:' || location.protocol === 'https:')
+    );
+  }
+
+  function authHeaders(extra = {}) {
+    const h = { ...extra };
+    if (authSession && authSession.mode === 'google' && authSession.token) {
+      h.Authorization = `Bearer ${authSession.token}`;
+    }
+    return h;
+  }
+
+  function decodeJwtPayload(token) {
+    try {
+      const part = token.split('.')[1];
+      const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
+      const json = decodeURIComponent(
+        atob(base64)
+          .split('')
+          .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+          .join('')
+      );
+      return JSON.parse(json);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function loadAuthSession() {
+    try {
+      const raw = localStorage.getItem(STORAGE_AUTH);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.mode === 'guest') return parsed;
+      if (parsed && parsed.mode === 'google' && parsed.token && parsed.user) return parsed;
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveAuthSession(session) {
+    authSession = session;
+    try {
+      if (session) localStorage.setItem(STORAGE_AUTH, JSON.stringify(session));
+      else localStorage.removeItem(STORAGE_AUTH);
+    } catch (e) {}
+  }
+
+  function renderDrawerUser() {
+    if (!drawerUser) return;
+    if (authSession && authSession.mode === 'google' && authSession.user) {
+      const u = authSession.user;
+      const initial = (u.name || u.email || 'U').charAt(0).toUpperCase();
+      drawerUser.innerHTML = `
+        ${u.picture ? `<img src="${escapeHTML(u.picture)}" alt="" class="drawer-avatar" referrerpolicy="no-referrer" />` : `<div class="drawer-avatar">${escapeHTML(initial)}</div>`}
+        <div class="drawer-user-info">
+          <div class="drawer-user-name">${escapeHTML(u.name || 'Google User')}</div>
+          <div class="drawer-user-sub">${escapeHTML(u.email || 'Cloud synced')}</div>
+        </div>
+        <button type="button" class="drawer-signout-btn" id="btn-drawer-signout">Sign Out</button>
+      `;
+    } else {
+      drawerUser.innerHTML = `
+        <div class="drawer-avatar">G</div>
+        <div class="drawer-user-info">
+          <div class="drawer-user-name">Guest View</div>
+          <div class="drawer-user-sub">Local only • Sample data</div>
+        </div>
+        <button type="button" class="drawer-signout-btn" id="btn-drawer-signout">Sign In</button>
+      `;
+    }
+    const btn = document.getElementById('btn-drawer-signout');
+    if (btn) {
+      btn.addEventListener('click', () => {
+        closeDrawer();
+        signOut();
+      });
+    }
+  }
+
+  function showAuthScreen(message = '') {
+    if (syncTimerId) {
+      clearInterval(syncTimerId);
+      syncTimerId = null;
+    }
+    appShell.hidden = true;
+    authScreen.hidden = false;
+    if (message) {
+      authError.textContent = message;
+      authError.hidden = false;
+    } else {
+      authError.hidden = true;
+    }
+  }
+
+  function enterApp() {
+    authScreen.hidden = true;
+    appShell.hidden = false;
+    loadState();
+    const initialHash = (window.location.hash || '#home').slice(1);
+    const startRoute = Object.prototype.hasOwnProperty.call(ROUTE_TITLES, initialHash) ? initialHash : 'home';
+    state.route = startRoute;
+    renderDrawerUser();
+    updateChrome();
+    renderCurrentView();
+    lastCloudSignature = computeSignature(state.entries);
+
+    if (syncTimerId) clearInterval(syncTimerId);
+    if (isCloudActive()) {
+      syncStateLabel = 'Connecting…';
+      updateSyncFooter();
+      cloudFetchEntries();
+      syncTimerId = setInterval(() => {
+        if (!document.hidden && navigator.onLine) cloudFetchEntries();
+      }, 5000);
+    } else {
+      syncStateLabel = 'Guest • Local';
+      updateSyncFooter();
+    }
+  }
+
+  function signOut() {
+    saveAuthSession(null);
+    state.entries = [];
+    showAuthScreen('');
+  }
+
+  function handleGoogleCredential(response) {
+    const token = response && response.credential;
+    const payload = token ? decodeJwtPayload(token) : null;
+    if (!token || !payload || !payload.sub) {
+      authError.textContent = 'Google sign-in failed. Please try again.';
+      authError.hidden = false;
+      return;
+    }
+    saveAuthSession({
+      mode: 'google',
+      token,
+      user: {
+        sub: payload.sub,
+        name: payload.name || '',
+        email: payload.email || '',
+        picture: payload.picture || ''
+      }
+    });
+    enterApp();
+  }
+
+  function renderOfficialGoogleButton() {
+    if (!window.google || !window.google.accounts || !googleClientId) return;
+    window.google.accounts.id.initialize({
+      client_id: googleClientId,
+      callback: handleGoogleCredential,
+      auto_select: false
+    });
+    googleContainer.innerHTML = '';
+    window.google.accounts.id.renderButton(googleContainer, {
+      theme: document.documentElement.dataset.theme === 'dark' ? 'filled_black' : 'outline',
+      size: 'large',
+      width: Math.min(340, window.innerWidth - 84),
+      text: 'continue_with',
+      shape: 'rectangular'
+    });
+  }
+
+  async function initGoogleAuth() {
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+    try {
+      const res = await fetch('/api/auth-config', { cache: 'no-store' });
+      if (!res.ok) return;
+      const cfg = await res.json();
+      if (!cfg.googleClientId) return;
+      googleClientId = cfg.googleClientId;
+
+      if (!document.getElementById('gis-script')) {
+        const s = document.createElement('script');
+        s.id = 'gis-script';
+        s.src = 'https://accounts.google.com/gsi/client';
+        s.async = true;
+        s.defer = true;
+        s.onload = renderOfficialGoogleButton;
+        document.head.appendChild(s);
+      } else {
+        renderOfficialGoogleButton();
+      }
+    } catch (e) {}
+  }
+
+  if (googleSignInBtn) {
+    googleSignInBtn.addEventListener('click', () => {
+      if (!googleClientId) {
+        authError.textContent = 'Google Sign-In is not configured yet. Add GOOGLE_CLIENT_ID in Vercel Environment Variables, or tap "Continue as Guest".';
+        authError.hidden = false;
+        return;
+      }
+      if (window.google && window.google.accounts) {
+        window.google.accounts.id.prompt();
+      }
+    });
+  }
+
+  if (guestModeBtn) {
+    guestModeBtn.addEventListener('click', () => {
+      saveAuthSession({ mode: 'guest' });
+      enterApp();
+    });
+  }
 
   function computeSignature(entries) {
     return entries
@@ -2320,10 +2552,18 @@
   }
 
   async function cloudFetchEntries() {
-    if (!cloudEnabled || syncInFlight || !navigator.onLine) return;
+    if (!isCloudActive() || syncInFlight || !navigator.onLine) return;
     syncInFlight = true;
     try {
-      const res = await fetch(CLOUD_API, { cache: 'no-store' });
+      const res = await fetch(CLOUD_API, {
+        cache: 'no-store',
+        headers: authHeaders()
+      });
+      if (res.status === 401) {
+        saveAuthSession(null);
+        showAuthScreen('Your Google session expired. Please sign in again.');
+        return;
+      }
       if (!res.ok) throw new Error('Sync HTTP ' + res.status);
       const data = await res.json();
       syncStateLabel = 'Live Sync';
@@ -2380,11 +2620,11 @@
   }
 
   async function cloudSaveEntry(entry) {
-    if (!cloudEnabled) return;
+    if (!isCloudActive()) return;
     try {
       const res = await fetch(CLOUD_API, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(entry)
       });
       if (!res.ok) throw new Error('Save failed');
@@ -2399,11 +2639,11 @@
   }
 
   async function cloudUpdateEntry(entry) {
-    if (!cloudEnabled) return;
+    if (!isCloudActive()) return;
     try {
       const res = await fetch(CLOUD_API, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(entry)
       });
       if (!res.ok) throw new Error('Update failed');
@@ -2418,10 +2658,11 @@
   }
 
   async function cloudDeleteEntry(id) {
-    if (!cloudEnabled) return;
+    if (!isCloudActive()) return;
     try {
       const res = await fetch(`${CLOUD_API}?id=${encodeURIComponent(id)}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: authHeaders()
       });
       if (!res.ok) throw new Error('Delete failed');
       lastCloudSignature = computeSignature(state.entries);
@@ -2435,28 +2676,26 @@
   }
 
   /* ---------- Bootstrap ---------- */
-  loadState();
   applyTheme(state.settings.theme);
   applyFontScale(state.settings.fontScale);
+  initGoogleAuth();
 
-  const initialHash = (window.location.hash || '#home').slice(1);
-  const startRoute = Object.prototype.hasOwnProperty.call(ROUTE_TITLES, initialHash) ? initialHash : 'home';
-  state.route = startRoute;
-  updateChrome();
-  renderCurrentView();
-  lastCloudSignature = computeSignature(state.entries);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && isCloudActive()) cloudFetchEntries();
+  });
+  window.addEventListener('focus', () => {
+    if (isCloudActive()) cloudFetchEntries();
+  });
+  window.addEventListener('online', () => {
+    if (isCloudActive()) cloudFetchEntries();
+  });
 
-  // Start live Neon Postgres sync across all devices
-  if (cloudEnabled) {
-    cloudFetchEntries();
-    setInterval(() => {
-      if (!document.hidden && navigator.onLine) cloudFetchEntries();
-    }, 5000);
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) cloudFetchEntries();
-    });
-    window.addEventListener('focus', () => cloudFetchEntries());
-    window.addEventListener('online', () => cloudFetchEntries());
+  const savedSession = loadAuthSession();
+  if (savedSession) {
+    authSession = savedSession;
+    enterApp();
+  } else {
+    showAuthScreen('');
   }
 
   // Register Service Worker for instant offline smartphone loading
