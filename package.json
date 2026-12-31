@@ -1,0 +1,9 @@
+{
+  "name": "buildrx",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BuildRx — Fast smartphone project spend tracker with Vercel + Neon real-time sync",
+  "dependencies": {
+    "@neondatabase/serverless": "^0.10.4"
+  }
+}

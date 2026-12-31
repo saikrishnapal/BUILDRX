@@ -963,6 +963,7 @@
       saveEntries();
       rememberSuggestion('materials', material);
       rememberSuggestion('suppliers', supplier);
+      cloudSaveEntry(entry);
       updateBadge();
       showToast(`Saved ${material} (${formatMoney(cost)})`, 'View Spend', () => navigate('spends'));
       renderHome();
@@ -1063,6 +1064,7 @@
         entry.status = 'paid';
         entry.paidDate = todayISO();
         saveEntries();
+        cloudUpdateEntry(entry);
         if (state.expandedUnpaidId === id) state.expandedUnpaidId = null;
         updateBadge();
         renderUnpaid();
@@ -1070,6 +1072,7 @@
           entry.status = prevStatus;
           entry.paidDate = prevPaidDate;
           saveEntries();
+          cloudUpdateEntry(entry);
           updateBadge();
           if (state.route === 'unpaid') renderUnpaid();
         });
@@ -2235,6 +2238,7 @@
       saveEntries();
       rememberSuggestion('materials', material);
       rememberSuggestion('suppliers', supplier);
+      cloudUpdateEntry(entry);
       updateBadge();
       showToast('Changes saved');
       goBack();
@@ -2247,10 +2251,12 @@
       if (idx === -1) return;
       const removed = state.entries.splice(idx, 1)[0];
       saveEntries();
+      cloudDeleteEntry(removed.id);
       updateBadge();
       showToast('Entry deleted', 'Undo', () => {
         state.entries.splice(idx, 0, removed);
         saveEntries();
+        cloudSaveEntry(removed);
         updateBadge();
         renderCurrentView();
       });
@@ -2294,6 +2300,140 @@
     `;
   }
 
+  /* ---------- Live Cloud Sync (Vercel + Neon Postgres) ---------- */
+  const CLOUD_API = '/api/entries';
+  const cloudEnabled = location.protocol === 'http:' || location.protocol === 'https:';
+  let lastCloudSignature = '';
+  let syncInFlight = false;
+  let syncStateLabel = cloudEnabled ? 'Connecting…' : 'Local only';
+
+  function computeSignature(entries) {
+    return entries
+      .map((e) => `${e.id}:${e.status}:${e.cost}:${e.qty}:${e.date}:${e.paidDate || ''}:${e.material}:${e.supplier}`)
+      .join('|');
+  }
+
+  function updateSyncFooter() {
+    if (!drawerStats) return;
+    const unpaidCount = state.entries.filter((e) => e.status === 'unpaid').length;
+    drawerStats.textContent = `${state.entries.length} entries • ${unpaidCount} unpaid • ${syncStateLabel}`;
+  }
+
+  async function cloudFetchEntries() {
+    if (!cloudEnabled || syncInFlight || !navigator.onLine) return;
+    syncInFlight = true;
+    try {
+      const res = await fetch(CLOUD_API, { cache: 'no-store' });
+      if (!res.ok) throw new Error('Sync HTTP ' + res.status);
+      const data = await res.json();
+      syncStateLabel = 'Live Sync';
+      if (data.suggestions) {
+        if (Array.isArray(data.suggestions.materials)) {
+          data.suggestions.materials.forEach((m) => {
+            if (!state.suggestions.materials.some((x) => x.toLowerCase() === m.toLowerCase())) {
+              state.suggestions.materials.push(m);
+            }
+          });
+        }
+        if (Array.isArray(data.suggestions.suppliers)) {
+          data.suggestions.suppliers.forEach((s) => {
+            if (!state.suggestions.suppliers.some((x) => x.toLowerCase() === s.toLowerCase())) {
+              state.suggestions.suppliers.push(s);
+            }
+          });
+        }
+        saveSuggestions();
+      }
+      if (Array.isArray(data.entries)) {
+        const nextSig = computeSignature(data.entries);
+        if (nextSig !== lastCloudSignature) {
+          lastCloudSignature = nextSig;
+          state.entries = data.entries;
+          saveEntries();
+          updateBadge();
+          // Avoid interrupting active typing on Home / Edit form
+          if (!['home', 'edit-item', 'settings', 'about'].includes(state.route)) {
+            renderCurrentView();
+          } else if (state.route === 'home') {
+            const totalEl = document.querySelector('#home-stat-total .stat-chip-val');
+            const unpaidChip = document.querySelector('#home-stat-unpaid');
+            if (totalEl && unpaidChip) {
+              const totalSpend = state.entries.reduce((s, e) => s + (Number(e.cost) || 0), 0);
+              const unpaidEntries = state.entries.filter((e) => e.status === 'unpaid');
+              const unpaidTotal = unpaidEntries.reduce((s, e) => s + (Number(e.cost) || 0), 0);
+              totalEl.textContent = formatMoney(totalSpend);
+              unpaidChip.querySelector('.stat-chip-label').textContent = `Unpaid (${unpaidEntries.length})`;
+              const uv = unpaidChip.querySelector('.stat-chip-val');
+              uv.textContent = formatMoney(unpaidTotal);
+              uv.classList.toggle('is-unpaid', unpaidTotal > 0);
+            }
+          }
+        }
+      }
+      updateSyncFooter();
+    } catch (err) {
+      syncStateLabel = 'Offline';
+      updateSyncFooter();
+    } finally {
+      syncInFlight = false;
+    }
+  }
+
+  async function cloudSaveEntry(entry) {
+    if (!cloudEnabled) return;
+    try {
+      const res = await fetch(CLOUD_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(entry)
+      });
+      if (!res.ok) throw new Error('Save failed');
+      lastCloudSignature = computeSignature(state.entries);
+      syncStateLabel = 'Live Sync';
+      updateSyncFooter();
+    } catch (err) {
+      syncStateLabel = 'Offline';
+      updateSyncFooter();
+      showToast('Saved locally — will sync when online');
+    }
+  }
+
+  async function cloudUpdateEntry(entry) {
+    if (!cloudEnabled) return;
+    try {
+      const res = await fetch(CLOUD_API, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(entry)
+      });
+      if (!res.ok) throw new Error('Update failed');
+      lastCloudSignature = computeSignature(state.entries);
+      syncStateLabel = 'Live Sync';
+      updateSyncFooter();
+    } catch (err) {
+      syncStateLabel = 'Offline';
+      updateSyncFooter();
+      showToast('Updated locally — will sync when online');
+    }
+  }
+
+  async function cloudDeleteEntry(id) {
+    if (!cloudEnabled) return;
+    try {
+      const res = await fetch(`${CLOUD_API}?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE'
+      });
+      if (!res.ok) throw new Error('Delete failed');
+      lastCloudSignature = computeSignature(state.entries);
+      syncStateLabel = 'Live Sync';
+      updateSyncFooter();
+    } catch (err) {
+      syncStateLabel = 'Offline';
+      updateSyncFooter();
+      showToast('Deleted locally — will sync when online');
+    }
+  }
+
   /* ---------- Bootstrap ---------- */
   loadState();
   applyTheme(state.settings.theme);
@@ -2304,6 +2444,20 @@
   state.route = startRoute;
   updateChrome();
   renderCurrentView();
+  lastCloudSignature = computeSignature(state.entries);
+
+  // Start live Neon Postgres sync across all devices
+  if (cloudEnabled) {
+    cloudFetchEntries();
+    setInterval(() => {
+      if (!document.hidden && navigator.onLine) cloudFetchEntries();
+    }, 5000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) cloudFetchEntries();
+    });
+    window.addEventListener('focus', () => cloudFetchEntries());
+    window.addEventListener('online', () => cloudFetchEntries());
+  }
 
   // Register Service Worker for instant offline smartphone loading
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
