@@ -2701,3 +2701,201 @@ body.is-auth-route .main-content {
     bottom: 28px;
   }
 }
+
+/* =====================================================================
+   Ambient Light Canvas & Layered Glass System (Light + Dark OLED)
+   Pure CSS GPU-accelerated atmospheric orbs + specular frosted layers
+   ===================================================================== */
+:root {
+  --glass-layer-1: rgba(255, 255, 255, 0.56);
+  --glass-layer-2: rgba(255, 255, 255, 0.72);
+  --glass-layer-3: rgba(255, 255, 255, 0.84);
+  --glass-field: rgba(255, 255, 255, 0.46);
+  --glass-border: rgba(255, 255, 255, 0.65);
+  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.82), inset 0 -1px 0 rgba(0, 0, 0, 0.03);
+  --glass-shadow: 0 10px 32px rgba(15, 23, 42, 0.075), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --glass-shadow-hover: 0 16px 40px rgba(15, 23, 42, 0.11), 0 2px 4px rgba(15, 23, 42, 0.05);
+}
+
+html[data-theme="dark"] {
+  --glass-layer-1: rgba(28, 28, 32, 0.52);
+  --glass-layer-2: rgba(24, 24, 28, 0.68);
+  --glass-layer-3: rgba(30, 30, 34, 0.84);
+  --glass-field: rgba(255, 255, 255, 0.06);
+  --glass-border: rgba(255, 255, 255, 0.13);
+  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+  --glass-shadow: 0 14px 38px rgba(0, 0, 0, 0.48), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --glass-shadow-hover: 0 18px 46px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+body {
+  position: relative;
+  background-color: var(--bg);
+}
+
+/* Layer 0: Fixed Ambient Light Orbs spanning whole viewport */
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  inset: -12%;
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform;
+}
+
+body::before {
+  background:
+    radial-gradient(ellipse 52% 46% at 14% 12%, rgba(0, 113, 227, 0.19), transparent 70%),
+    radial-gradient(ellipse 46% 44% at 86% 18%, rgba(175, 82, 222, 0.14), transparent 70%),
+    radial-gradient(ellipse 50% 42% at 74% 86%, rgba(52, 199, 89, 0.12), transparent 72%),
+    radial-gradient(ellipse 44% 38% at 18% 82%, rgba(255, 149, 0, 0.11), transparent 72%);
+  animation: ambientDriftA 22s ease-in-out infinite alternate;
+}
+
+body::after {
+  background:
+    radial-gradient(ellipse 38% 36% at 52% 42%, rgba(90, 200, 250, 0.13), transparent 70%),
+    radial-gradient(ellipse 36% 32% at 32% 66%, rgba(88, 86, 214, 0.10), transparent 72%);
+  animation: ambientDriftB 28s ease-in-out infinite alternate;
+}
+
+html[data-theme="dark"] body::before {
+  background:
+    radial-gradient(ellipse 54% 48% at 14% 12%, rgba(10, 132, 255, 0.28), transparent 68%),
+    radial-gradient(ellipse 48% 46% at 88% 16%, rgba(191, 90, 242, 0.21), transparent 68%),
+    radial-gradient(ellipse 52% 44% at 76% 88%, rgba(48, 209, 88, 0.16), transparent 70%),
+    radial-gradient(ellipse 44% 38% at 16% 84%, rgba(255, 159, 10, 0.13), transparent 72%);
+}
+
+html[data-theme="dark"] body::after {
+  background:
+    radial-gradient(ellipse 40% 38% at 52% 44%, rgba(100, 210, 255, 0.16), transparent 70%),
+    radial-gradient(ellipse 38% 34% at 34% 66%, rgba(94, 92, 230, 0.18), transparent 72%);
+}
+
+@keyframes ambientDriftA {
+  0%   { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(2.5%, -2%, 0) scale(1.05); }
+}
+
+@keyframes ambientDriftB {
+  0%   { transform: translate3d(0, 0, 0) scale(1.02); }
+  100% { transform: translate3d(-2.5%, 2.5%, 0) scale(0.98); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body::before,
+  body::after {
+    animation: none !important;
+  }
+}
+
+/* Layer 1: Transparent shell so ambient light flows edge-to-edge */
+.app-shell {
+  background: transparent;
+}
+
+/* Layer 2: Primary Frosted Glass Surfaces */
+.card,
+.auth-card,
+.stat-chip,
+.tile-btn:not(.is-primary),
+.breakdown-item,
+.unpaid-card,
+.table-scroll,
+.analysis-controls,
+.report-stat,
+.auth-banner,
+.room-bar,
+.room-list-card:not(.is-active) {
+  background: var(--glass-layer-1);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  backdrop-filter: saturate(180%) blur(24px);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-rim);
+}
+
+.tile-btn:not(.is-primary):hover,
+button.stat-chip:hover {
+  background: var(--glass-layer-2);
+  box-shadow: var(--glass-shadow-hover), var(--glass-rim);
+}
+
+.breakdown-item.is-selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.room-list-card.is-active {
+  background: var(--accent-soft);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-color: var(--accent);
+  box-shadow: var(--glass-rim);
+}
+
+/* Layer 3: Elevated Glass Chrome (Topbar, Bottom Nav, Sidebar, Drawer, Dialog, Menus) */
+.topbar,
+.bottom-nav {
+  background: var(--glass-layer-2);
+  -webkit-backdrop-filter: saturate(190%) blur(28px);
+  backdrop-filter: saturate(190%) blur(28px);
+  box-shadow: var(--glass-rim);
+}
+
+.drawer,
+.dialog-card,
+.combobox-menu {
+  background: var(--glass-layer-3);
+  -webkit-backdrop-filter: saturate(200%) blur(32px);
+  backdrop-filter: saturate(200%) blur(32px);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-lg), var(--glass-rim);
+}
+
+/* Layer 4: Nested Translucent Inputs & Inner Controls */
+.input,
+.select,
+.combobox-control,
+.segmented,
+.account-card,
+.member-row,
+.font-preview,
+.unpaid-details,
+.btn-secondary,
+.btn-guest {
+  background: var(--glass-field);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-rim);
+}
+
+.input:focus,
+.select:focus,
+.combobox-control:focus-within {
+  background: var(--glass-layer-3);
+}
+
+.btn-google {
+  background: var(--glass-layer-2);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-rim);
+}
+
+.report-table th,
+.report-table tfoot td {
+  background: var(--glass-layer-2);
+}
+
+.summary-banner {
+  -webkit-backdrop-filter: saturate(180%) blur(22px);
+  backdrop-filter: saturate(180%) blur(22px);
+  box-shadow: var(--glass-shadow), var(--glass-rim);
+}
+
+@media print {
+  body::before,
+  body::after {
+    display: none !important;
+  }
+}
