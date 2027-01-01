@@ -24,8 +24,8 @@
   const UNITS = ['bags', 'tons', 'pcs', 'cft', 'kg', 'm', 'ltr', 'load', 'box', ''];
 
   const CHART_COLORS = [
-    '#D94E2A', '#2B6CB0', '#0C8357', '#C27803', '#7C3AED',
-    '#0E7490', '#BE185D', '#4B5563', '#65A30D', '#B45309'
+    '#0071E3', '#34C759', '#FF9500', '#AF52DE', '#5AC8FA',
+    '#FF3B30', '#5856D6', '#30B0C7', '#8E8E93', '#A2845E'
   ];
 
   const ICONS = {
@@ -260,7 +260,7 @@
     const resolved = mode === 'dark' || (mode === 'system' && prefersDark) ? 'dark' : 'light';
     document.documentElement.dataset.theme = resolved;
     const meta = document.getElementById('meta-theme-color');
-    if (meta) meta.setAttribute('content', resolved === 'dark' ? '#14181F' : '#D94E2A');
+    if (meta) meta.setAttribute('content', resolved === 'dark' ? '#000000' : '#F5F5F7');
   }
 
   function applyFontScale(scale) {
@@ -1869,23 +1869,23 @@
         ctx.fillRect(0, 0, W, H);
 
         // Top accent bar
-        ctx.fillStyle = '#D94E2A';
+        ctx.fillStyle = '#0071E3';
         ctx.fillRect(0, 0, W, 14);
 
         let y = 78;
-        ctx.fillStyle = '#111827';
-        ctx.font = `800 40px ${font}`;
+        ctx.fillStyle = '#1D1D1F';
+        ctx.font = `700 40px ${font}`;
         ctx.textAlign = 'left';
         ctx.fillText('BuildRx — Spend Report', M, y);
 
-        ctx.fillStyle = '#6B7280';
+        ctx.fillStyle = '#86868B';
         ctx.font = `500 22px ${font}`;
         ctx.textAlign = 'right';
         ctx.fillText(`Generated: ${formatDateShort(todayISO())}`, W - M, y - 4);
 
         y += 38;
         ctx.textAlign = 'left';
-        ctx.fillStyle = '#4B5563';
+        ctx.fillStyle = '#515154';
         ctx.font = `600 24px ${font}`;
         ctx.fillText(subtitle, M, y);
 
@@ -1896,9 +1896,9 @@
           const boxW = (W - M * 2 - 36) / 3;
           const boxH = 104;
           const cards = [
-            { label: 'TOTAL SPEND', value: formatMoney(total), color: '#111827', bg: '#F4F5F7' },
-            { label: 'PAID', value: formatMoney(paid), color: '#0C8357', bg: '#E6F6EF' },
-            { label: 'UNPAID', value: formatMoney(unpaid), color: '#C83628', bg: '#FDECEB' }
+            { label: 'TOTAL SPEND', value: formatMoney(total), color: '#1D1D1F', bg: '#F5F5F7' },
+            { label: 'PAID', value: formatMoney(paid), color: '#248A3D', bg: '#E8F8ED' },
+            { label: 'UNPAID', value: formatMoney(unpaid), color: '#D70015', bg: '#FFECEB' }
           ];
           cards.forEach((c, ci) => {
             const bx = M + ci * (boxW + 18);
