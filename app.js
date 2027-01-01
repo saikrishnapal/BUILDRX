@@ -2793,9 +2793,11 @@
           credentials: 'include',
           body: JSON.stringify({ name, email, password })
         });
-        const data = await res.json().catch(() => ({}));
+        const text = await res.text().catch(() => '');
+        let data = {};
+        try { data = JSON.parse(text); } catch (e) {}
         if (!res.ok) {
-          throw new Error(data.message || data.error || 'Could not create account');
+          throw new Error(data.message || data.error || `Sign up failed (HTTP ${res.status}${text ? ': ' + text.slice(0, 120) : ''})`);
         }
         await fetchAuthSession();
         await fetchRooms();
