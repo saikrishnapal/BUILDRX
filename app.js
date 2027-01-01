@@ -371,6 +371,7 @@
     const unpaidCount = state.entries.filter((e) => e.status === 'unpaid').length;
     const links = [
       { route: 'home', label: 'Home (Add Entry)', icon: ICONS.home },
+      { route: 'rooms', label: 'Shared Rooms', icon: ICONS.box },
       { route: 'spends', label: 'Spends Overview', icon: ICONS.donut },
       { route: 'unpaid', label: 'Unpaid Bills', icon: ICONS.bell, count: unpaidCount },
       { route: 'analysis', label: 'Spend Analysis', icon: ICONS.chart },
@@ -452,6 +453,7 @@
     'edit-list': 'Select Spend',
     'edit-item': 'Edit Spend',
     about: 'About',
+    rooms: 'Shared Rooms',
     login: 'Sign In',
     register: 'Create Account',
     'forgot-password': 'Forgot Password',
@@ -459,7 +461,7 @@
   };
 
   const PROTECTED_ROUTES = new Set([
-    'spends', 'unpaid', 'analysis', 'report-date', 'report-supplier',
+    'rooms', 'spends', 'unpaid', 'analysis', 'report-date', 'report-supplier',
     'report-material', 'report-view', 'settings', 'edit-date', 'edit-list', 'edit-item'
   ]);
 
@@ -476,6 +478,7 @@
     'edit-list': 'edit-date',
     'edit-item': 'edit-list',
     about: 'home',
+    rooms: 'home',
     login: 'home',
     register: 'login',
     'forgot-password': 'login',
@@ -833,6 +836,7 @@
       case 'edit-list': renderEditList(); break;
       case 'edit-item': renderEditItem(); break;
       case 'about': renderAbout(); break;
+      case 'rooms': renderRooms(); break;
       case 'login': renderLogin(); break;
       case 'register': renderRegister(); break;
       case 'forgot-password': renderForgotPassword(); break;
@@ -855,7 +859,20 @@
           <span class="auth-banner-text">Guest mode — saved locally on this device.</span>
           <button type="button" class="btn btn-primary btn-sm" id="home-signin-btn">Sign In</button>
         </div>`
-      : '';
+      : (authState.user && roomState.activeRoom
+        ? `<div class="room-bar">
+            <div class="room-bar-info">
+              <span class="room-bar-name">${escapeHTML(roomState.activeRoom.name)}</span>
+              <span class="room-bar-code">${escapeHTML(roomState.activeRoom.code)} • ${roomState.activeRoom.memberCount} member${roomState.activeRoom.memberCount === 1 ? '' : 's'}</span>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="home-rooms-btn">Rooms</button>
+          </div>`
+        : (authState.user
+          ? `<div class="auth-banner">
+              <span class="auth-banner-text">Create or join a shared room to sync spends.</span>
+              <button type="button" class="btn btn-primary btn-sm" id="home-rooms-btn">Rooms</button>
+            </div>`
+          : ''));
 
     viewRoot.innerHTML = `
       ${authBanner}
@@ -955,6 +972,8 @@
     document.getElementById('home-stat-unpaid').addEventListener('click', () => navigate('unpaid', { pushFromSub: true }));
     const homeSignInBtn = document.getElementById('home-signin-btn');
     if (homeSignInBtn) homeSignInBtn.addEventListener('click', () => navigate('login'));
+    const homeRoomsBtn = document.getElementById('home-rooms-btn');
+    if (homeRoomsBtn) homeRoomsBtn.addEventListener('click', () => navigate('rooms'));
 
     const statusBtns = viewRoot.querySelectorAll('[data-status]');
     statusBtns.forEach((btn) => {
@@ -978,6 +997,11 @@
         authState.pendingRoute = 'home';
         showToast('Please sign in or continue as Guest');
         navigate('login');
+        return;
+      }
+      if (authState.user && !roomState.activeRoom) {
+        showToast('Create or join a room first');
+        navigate('rooms');
         return;
       }
       const matErr = document.getElementById('home-material-error');
@@ -2114,6 +2138,21 @@
             <span class="tile-chevron">${ICONS.chevronRight}</span>
           </button>
         </div>
+
+        ${authState.user ? `
+        <div class="setting-row">
+          <div class="setting-header">
+            <span class="setting-label">4. Shared Rooms</span>
+          </div>
+          <button type="button" class="tile-btn" id="btn-settings-rooms" style="box-shadow:none">
+            <span class="tile-icon">${ICONS.box}</span>
+            <span class="tile-body">
+              <div class="tile-title">${roomState.activeRoom ? escapeHTML(roomState.activeRoom.name) : 'Create or Join a Room'}</div>
+              <div class="tile-sub">${roomState.activeRoom ? `${escapeHTML(roomState.activeRoom.code)} • ${roomState.activeRoom.memberCount} member(s)` : 'Collaborate using a room code'}</div>
+            </span>
+            <span class="tile-chevron">${ICONS.chevronRight}</span>
+          </button>
+        </div>` : ''}
       </section>
     `;
 
@@ -2134,6 +2173,8 @@
     fontSlider.addEventListener('change', saveSettings);
 
     document.getElementById('btn-edit-spends').addEventListener('click', () => navigate('edit-date', { pushFromSub: true }));
+    const sRoomsBtn = document.getElementById('btn-settings-rooms');
+    if (sRoomsBtn) sRoomsBtn.addEventListener('click', () => navigate('rooms', { pushFromSub: true }));
     const sLogout = document.getElementById('settings-logout-btn');
     if (sLogout) sLogout.addEventListener('click', handleLogout);
     const sSignIn = document.getElementById('settings-signin-btn');
@@ -2574,6 +2615,9 @@
     authState.user = null;
     authState.session = null;
     authState.isGuest = false;
+    roomState.rooms = [];
+    roomState.activeRoom = null;
+    roomState.loaded = false;
     if (!wasGuest) {
       state.entries = [];
       lastCloudSignature = '';
@@ -2655,8 +2699,9 @@
           throw new Error(data.message || data.error || 'Invalid email or password');
         }
         await fetchAuthSession();
-        await cloudFetchEntries();
-        const nextRoute = authState.pendingRoute || 'home';
+        await fetchRooms();
+        if (roomState.activeRoom) await cloudFetchEntries();
+        const nextRoute = roomState.activeRoom ? (authState.pendingRoute || 'home') : 'rooms';
         authState.pendingRoute = null;
         showToast(`Welcome, ${authState.user?.name || email}!`);
         navigate(nextRoute, { replace: true });
@@ -2753,11 +2798,11 @@
           throw new Error(data.message || data.error || 'Could not create account');
         }
         await fetchAuthSession();
-        await cloudFetchEntries();
-        showToast('Account created!');
-        const nextRoute = authState.pendingRoute || 'home';
+        await fetchRooms();
+        if (roomState.activeRoom) await cloudFetchEntries();
+        showToast('Account created! Create or join a room.');
         authState.pendingRoute = null;
-        navigate(nextRoute, { replace: true });
+        navigate(roomState.activeRoom ? 'home' : 'rooms', { replace: true });
       } catch (err) {
         alertEl.className = 'auth-alert is-error';
         alertEl.textContent = err.message || 'Registration failed';
@@ -2899,6 +2944,285 @@
     });
   }
 
+  /* ---------- Shared Room System (Owner & Member Workspace) ---------- */
+  const STORAGE_ACTIVE_ROOM = 'buildrx_active_room_id_v1';
+  const roomState = {
+    rooms: [],
+    activeRoom: null,
+    loaded: false
+  };
+
+  function setActiveRoom(room) {
+    roomState.activeRoom = room || null;
+    try {
+      if (room && room.id) localStorage.setItem(STORAGE_ACTIVE_ROOM, room.id);
+      else localStorage.removeItem(STORAGE_ACTIVE_ROOM);
+    } catch (e) {}
+    state.entries = [];
+    lastCloudSignature = '';
+    updateBadge();
+    updateSyncFooter();
+  }
+
+  async function fetchRooms() {
+    if (!cloudEnabled || !authState.user) return [];
+    try {
+      const res = await fetch('/api/rooms', { credentials: 'include', cache: 'no-store' });
+      if (res.status === 401) {
+        authState.user = null;
+        return [];
+      }
+      if (!res.ok) throw new Error('Could not load rooms');
+      const data = await res.json();
+      roomState.rooms = Array.isArray(data.rooms) ? data.rooms : [];
+      roomState.loaded = true;
+
+      let preferredId = '';
+      try { preferredId = localStorage.getItem(STORAGE_ACTIVE_ROOM) || ''; } catch (e) {}
+
+      const match =
+        roomState.rooms.find((r) => r.id === (roomState.activeRoom && roomState.activeRoom.id)) ||
+        roomState.rooms.find((r) => r.id === preferredId) ||
+        roomState.rooms[0] ||
+        null;
+
+      if (match && (!roomState.activeRoom || roomState.activeRoom.id !== match.id)) {
+        setActiveRoom(match);
+      } else if (match) {
+        roomState.activeRoom = match;
+      } else {
+        setActiveRoom(null);
+      }
+      return roomState.rooms;
+    } catch (err) {
+      roomState.loaded = true;
+      return roomState.rooms;
+    }
+  }
+
+  function renderRooms() {
+    if (authState.isGuest) {
+      viewRoot.innerHTML = `
+        <section class="card empty-state">
+          <h2 class="empty-title">Shared Rooms require an account</h2>
+          <p class="empty-desc">Sign in or create an account to create a room code like <strong>BRX-829461</strong> and sync live across devices.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="rooms-signin-btn">Sign In / Register</button>
+        </section>`;
+      document.getElementById('rooms-signin-btn').addEventListener('click', () => navigate('login'));
+      return;
+    }
+
+    const active = roomState.activeRoom;
+    viewRoot.innerHTML = `
+      ${active ? `
+      <section class="card" style="margin-bottom:12px">
+        <div class="section-heading" style="margin-bottom:4px">
+          <div>
+            <h2 class="section-title">${escapeHTML(active.name)}</h2>
+            <p class="section-sub">Share this code with team members</p>
+          </div>
+          <span class="role-pill ${active.role === 'owner' ? 'is-owner' : 'is-member'}">${escapeHTML(active.role)}</span>
+        </div>
+        <div class="room-code-box">
+          <span class="room-code-text" id="active-room-code">${escapeHTML(active.code)}</span>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-copy-room-code">Copy Code</button>
+        </div>
+        <div class="section-sub" style="font-weight:700;margin-bottom:4px">Members (${active.memberCount})</div>
+        <div class="member-list">
+          ${(active.members || []).map((m) => `
+            <div class="member-row">
+              <div class="member-row-meta">
+                <div class="member-row-name">${escapeHTML(m.name)}</div>
+                <div class="member-row-email">${escapeHTML(m.email)}</div>
+              </div>
+              <span class="role-pill ${m.role === 'owner' ? 'is-owner' : 'is-member'}">${escapeHTML(m.role)}</span>
+            </div>
+          `).join('')}
+        </div>
+      </section>` : ''}
+
+      <section class="card" style="margin-bottom:12px">
+        <h2 class="section-title" style="margin-bottom:8px">Join a Room</h2>
+        <div id="join-room-alert" class="auth-alert is-error" hidden></div>
+        <form id="join-room-form" class="entry-form">
+          <div class="field">
+            <label class="field-label" for="join-code-input">Room Code</label>
+            <input type="text" id="join-code-input" class="input" placeholder="BRX-829461" autocomplete="off" style="text-transform:uppercase;font-family:ui-monospace,monospace;letter-spacing:0.06em" required />
+          </div>
+          <button type="submit" class="btn btn-secondary btn-block" id="btn-join-room">Join Room</button>
+        </form>
+      </section>
+
+      <section class="card" style="margin-bottom:12px">
+        <h2 class="section-title" style="margin-bottom:8px">Create a New Room</h2>
+        <div id="create-room-alert" class="auth-alert is-error" hidden></div>
+        <form id="create-room-form" class="entry-form">
+          <div class="field">
+            <label class="field-label" for="create-name-input">Project / Room Name</label>
+            <input type="text" id="create-name-input" class="input" placeholder="e.g. Villa Site, Main Building" maxlength="80" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" id="btn-create-room">${ICONS.plus}<span>Create Room</span></button>
+        </form>
+      </section>
+
+      ${roomState.rooms.length > 0 ? `
+      <section class="card">
+        <h2 class="section-title" style="margin-bottom:10px">Your Rooms (${roomState.rooms.length})</h2>
+        <div>
+          ${roomState.rooms.map((r) => `
+            <div class="room-list-card ${active && active.id === r.id ? 'is-active' : ''}">
+              <div class="room-bar-info" style="flex:1">
+                <span class="room-bar-name">${escapeHTML(r.name)} <span class="role-pill ${r.role === 'owner' ? 'is-owner' : 'is-member'}" style="margin-left:4px">${escapeHTML(r.role)}</span></span>
+                <span class="room-bar-code">${escapeHTML(r.code)} • ${r.memberCount} member${r.memberCount === 1 ? '' : 's'}</span>
+              </div>
+              <div style="display:flex;gap:6px;flex-shrink:0">
+                ${active && active.id === r.id
+                  ? `<button type="button" class="btn btn-primary btn-sm" data-open-room="${escapeHTML(r.id)}">Open</button>`
+                  : `<button type="button" class="btn btn-secondary btn-sm" data-select-room="${escapeHTML(r.id)}">Switch</button>`}
+                ${r.role === 'owner'
+                  ? `<button type="button" class="btn btn-danger-outline btn-sm" data-delete-room="${escapeHTML(r.id)}" aria-label="Delete room">${ICONS.trash}</button>`
+                  : `<button type="button" class="btn btn-secondary btn-sm" data-leave-room="${escapeHTML(r.id)}">Leave</button>`}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </section>` : ''}
+    `;
+
+    const copyBtn = document.getElementById('btn-copy-room-code');
+    if (copyBtn && active) {
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(active.code);
+          showToast(`Copied ${active.code}`);
+        } catch (e) {
+          showToast(`Room code: ${active.code}`);
+        }
+      });
+    }
+
+    document.getElementById('create-room-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const alertEl = document.getElementById('create-room-alert');
+      alertEl.hidden = true;
+      const name = document.getElementById('create-name-input').value.trim();
+      const btn = document.getElementById('btn-create-room');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/rooms', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ action: 'create', name })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Could not create room');
+        await fetchRooms();
+        setActiveRoom(data.room);
+        await cloudFetchEntries();
+        showToast(`Created room ${data.room.code}`);
+        renderRooms();
+      } catch (err) {
+        alertEl.textContent = err.message;
+        alertEl.hidden = false;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('join-room-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const alertEl = document.getElementById('join-room-alert');
+      alertEl.hidden = true;
+      const code = document.getElementById('join-code-input').value.trim().toUpperCase();
+      const btn = document.getElementById('btn-join-room');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/rooms', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ action: 'join', code })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Could not join room');
+        await fetchRooms();
+        setActiveRoom(data.room);
+        await cloudFetchEntries();
+        showToast(`Joined ${data.room.name} (${data.room.code})`);
+        navigate('home');
+      } catch (err) {
+        alertEl.textContent = err.message;
+        alertEl.hidden = false;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    viewRoot.querySelectorAll('[data-open-room]').forEach((btn) => {
+      btn.addEventListener('click', () => navigate('home'));
+    });
+
+    viewRoot.querySelectorAll('[data-select-room]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-select-room');
+        const target = roomState.rooms.find((r) => r.id === id);
+        if (!target) return;
+        setActiveRoom(target);
+        await cloudFetchEntries();
+        showToast(`Switched to ${target.name}`);
+        renderRooms();
+      });
+    });
+
+    viewRoot.querySelectorAll('[data-leave-room]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const roomId = btn.getAttribute('data-leave-room');
+        const ok = await showConfirm('Leave Room?', 'You can rejoin later with the room code.', 'Leave', true);
+        if (!ok) return;
+        try {
+          const res = await fetch('/api/rooms', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ action: 'leave', roomId })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'Could not leave room');
+          await fetchRooms();
+          if (roomState.activeRoom) await cloudFetchEntries();
+          showToast('Left room');
+          renderRooms();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    viewRoot.querySelectorAll('[data-delete-room]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const roomId = btn.getAttribute('data-delete-room');
+        const target = roomState.rooms.find((r) => r.id === roomId);
+        const ok = await showConfirm('Delete Room?', `Delete "${target ? target.name : 'this room'}" and ALL its spend entries for everyone?`, 'Delete Room', true);
+        if (!ok) return;
+        try {
+          const res = await fetch(`/api/rooms?id=${encodeURIComponent(roomId)}`, {
+            method: 'DELETE',
+            credentials: 'include'
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'Could not delete room');
+          await fetchRooms();
+          if (roomState.activeRoom) await cloudFetchEntries();
+          showToast('Room deleted');
+          renderRooms();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+  }
+
   /* ---------- Live Cloud Sync (Vercel + Neon Postgres) ---------- */
   const CLOUD_API = '/api/entries';
   const cloudEnabled = location.protocol === 'http:' || location.protocol === 'https:';
@@ -2919,10 +3243,10 @@
   }
 
   async function cloudFetchEntries() {
-    if (!cloudEnabled || !authState.user || syncInFlight || !navigator.onLine) return;
+    if (!cloudEnabled || !authState.user || !roomState.activeRoom || syncInFlight || !navigator.onLine) return;
     syncInFlight = true;
     try {
-      const res = await fetch(CLOUD_API, { cache: 'no-store', credentials: 'include' });
+      const res = await fetch(`${CLOUD_API}?roomId=${encodeURIComponent(roomState.activeRoom.id)}`, { cache: 'no-store', credentials: 'include' });
       if (res.status === 401) {
         authState.user = null;
         authState.session = null;
@@ -2987,13 +3311,13 @@
   }
 
   async function cloudSaveEntry(entry) {
-    if (!cloudEnabled || !authState.user) return;
+    if (!cloudEnabled || !authState.user || !roomState.activeRoom) return;
     try {
       const res = await fetch(CLOUD_API, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify(entry)
+        body: JSON.stringify({ ...entry, roomId: roomState.activeRoom.id })
       });
       if (!res.ok) throw new Error('Save failed');
       lastCloudSignature = computeSignature(state.entries);
@@ -3007,13 +3331,13 @@
   }
 
   async function cloudUpdateEntry(entry) {
-    if (!cloudEnabled || !authState.user) return;
+    if (!cloudEnabled || !authState.user || !roomState.activeRoom) return;
     try {
       const res = await fetch(CLOUD_API, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify(entry)
+        body: JSON.stringify({ ...entry, roomId: roomState.activeRoom.id })
       });
       if (!res.ok) throw new Error('Update failed');
       lastCloudSignature = computeSignature(state.entries);
@@ -3027,9 +3351,9 @@
   }
 
   async function cloudDeleteEntry(id) {
-    if (!cloudEnabled || !authState.user) return;
+    if (!cloudEnabled || !authState.user || !roomState.activeRoom) return;
     try {
-      const res = await fetch(`${CLOUD_API}?id=${encodeURIComponent(id)}`, {
+      const res = await fetch(`${CLOUD_API}?roomId=${encodeURIComponent(roomState.activeRoom.id)}&id=${encodeURIComponent(id)}`, {
         method: 'DELETE',
         credentials: 'include'
       });
@@ -3060,17 +3384,21 @@
 
   // Check Better Auth server session & start live Neon Postgres sync when signed in
   if (cloudEnabled) {
-    Promise.all([fetchAuthSession(), fetchAuthProviders()]).then(() => {
+    Promise.all([fetchAuthSession(), fetchAuthProviders()]).then(async () => {
       if (authState.user) {
+        await fetchRooms();
         syncStateLabel = 'Live Sync';
-        cloudFetchEntries();
-        // If user already has an active session, take them straight into the app
-        if (AUTH_ROUTES.has(state.route) && state.route !== 'reset-password') {
-          navigate(requestedRoute && !AUTH_ROUTES.has(requestedRoute) ? requestedRoute : 'home', { replace: true });
-        } else if (requestedRoute && requestedRoute !== state.route) {
-          navigate(requestedRoute, { replace: true });
+        if (roomState.activeRoom) {
+          await cloudFetchEntries();
+          if (AUTH_ROUTES.has(state.route) && state.route !== 'reset-password') {
+            navigate(requestedRoute && !AUTH_ROUTES.has(requestedRoute) ? requestedRoute : 'home', { replace: true });
+          } else if (requestedRoute && requestedRoute !== state.route) {
+            navigate(requestedRoute, { replace: true });
+          } else {
+            renderCurrentView();
+          }
         } else {
-          renderCurrentView();
+          navigate('rooms', { replace: true });
         }
       } else {
         syncStateLabel = 'Signed out';
