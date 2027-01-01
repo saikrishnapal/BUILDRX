@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="description" content="BuildRx — Fast smartphone tracker for project material spends, unpaid bills, analytics, and PDF reports." />
-  <meta name="theme-color" content="#F5F5F7" id="meta-theme-color" />
+  <meta name="theme-color" content="#2E3F6B" id="meta-theme-color" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="BuildRx" />
@@ -26,7 +26,7 @@
           document.documentElement.style.setProperty('--font-scale', String(scale));
         }
         var meta = document.getElementById('meta-theme-color');
-        if (meta) meta.setAttribute('content', dark ? '#000000' : '#F5F5F7');
+        if (meta) meta.setAttribute('content', dark ? '#0D1324' : '#2E3F6B');
       } catch (e) {}
     })();
   </script>
@@ -34,11 +34,17 @@
 </head>
 <body>
   <div class="app-shell" id="app-shell">
-    <!-- Top Bar -->
+    <!-- Top Bar (Floating glass bar on desktop, sticky header on mobile) -->
     <header class="topbar" id="topbar">
       <button type="button" class="icon-btn" id="btn-header-left" aria-label="Open navigation menu">
         <span id="header-left-icon"></span>
       </button>
+
+      <div class="topbar-desktop-brand" aria-hidden="true">
+        <img class="brand-mark" src="logo.png" alt="" />
+        <span class="topbar-wordmark">BUILD RX</span>
+        <span class="topbar-divider"></span>
+      </div>
 
       <div class="topbar-center">
         <span class="brand-title" id="header-title">
@@ -47,13 +53,31 @@
         </span>
       </div>
 
-      <button type="button" class="icon-btn bell-btn" id="btn-header-right" aria-label="View unpaid bills">
+      <form class="topbar-search" id="topbar-search-form" role="search">
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M13.73 21a2 2 0 0 1-3.46 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/>
+          <path d="M20 20l-4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
         </svg>
-        <span class="badge" id="unpaid-badge" hidden>0</span>
-      </button>
+        <input type="search" id="topbar-search-input" placeholder="Search materials, suppliers, reports..." autocomplete="off" />
+      </form>
+
+      <div class="topbar-right">
+        <button type="button" class="icon-btn bell-btn" id="btn-header-right" aria-label="View unpaid bills">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <span class="badge" id="unpaid-badge" hidden>0</span>
+        </button>
+
+        <button type="button" class="topbar-user" id="btn-topbar-user" aria-label="Account and settings">
+          <span class="topbar-user-avatar" id="topbar-user-avatar">B</span>
+          <span class="topbar-user-meta">
+            <span class="topbar-user-name" id="topbar-user-name">BuildRx</span>
+            <span class="topbar-user-status" id="topbar-user-status"><span class="status-dot"></span>Ready</span>
+          </span>
+        </button>
+      </div>
     </header>
 
     <!-- Main Scrollable Viewport -->
@@ -90,6 +114,16 @@
         </svg>
         <span>About</span>
       </button>
+      <button type="button" class="nav-item nav-item-desktop" data-route="analysis">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 19h16M7 16v-5M12 16V7M17 16v-3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+        </svg>
+        <span>Analytics</span>
+      </button>
+      <div class="sidebar-footer">
+        <strong>BUILD RX</strong>
+        <span>Smart Construction Spend Management</span>
+      </div>
     </nav>
   </div>
 

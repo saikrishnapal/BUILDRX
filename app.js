@@ -24,8 +24,8 @@
   const UNITS = ['bags', 'tons', 'pcs', 'cft', 'kg', 'm', 'ltr', 'load', 'box', ''];
 
   const CHART_COLORS = [
-    '#0071E3', '#34C759', '#FF9500', '#AF52DE', '#5AC8FA',
-    '#FF3B30', '#5856D6', '#30B0C7', '#8E8E93', '#A2845E'
+    '#3B5BDB', '#E5A93C', '#4DABF7', '#748FFC', '#D49A3A',
+    '#228BE6', '#5C7CFA', '#F0B849', '#6C7A9C', '#A68854'
   ];
 
   const ICONS = {
@@ -260,7 +260,7 @@
     const resolved = mode === 'dark' || (mode === 'system' && prefersDark) ? 'dark' : 'light';
     document.documentElement.dataset.theme = resolved;
     const meta = document.getElementById('meta-theme-color');
-    if (meta) meta.setAttribute('content', resolved === 'dark' ? '#000000' : '#F5F5F7');
+    if (meta) meta.setAttribute('content', resolved === 'dark' ? '#0D1324' : '#2E3F6B');
   }
 
   function applyFontScale(scale) {
@@ -546,6 +546,27 @@
     navigate(target, { replace: true });
   }
 
+  function updateTopbarUser() {
+    const av = document.getElementById('topbar-user-avatar');
+    const nm = document.getElementById('topbar-user-name');
+    const st = document.getElementById('topbar-user-status');
+    if (!av || !nm || !st) return;
+    if (authState.user) {
+      const label = authState.user.name || authState.user.email || 'User';
+      av.textContent = label.charAt(0).toUpperCase();
+      nm.textContent = label.split(' ')[0];
+      st.innerHTML = '<span class="status-dot"></span>Online';
+    } else if (authState.isGuest) {
+      av.textContent = 'G';
+      nm.textContent = 'Guest';
+      st.innerHTML = '<span class="status-dot is-guest"></span>Local';
+    } else {
+      av.textContent = 'B';
+      nm.textContent = 'Sign In';
+      st.innerHTML = '<span class="status-dot is-off"></span>Offline';
+    }
+  }
+
   function updateChrome() {
     const isAuthRoute = AUTH_ROUTES.has(state.route);
     document.body.classList.toggle('is-auth-route', isAuthRoute);
@@ -560,14 +581,49 @@
       headerTitle.className = 'brand-title is-subpage';
       headerTitle.textContent = ROUTE_TITLES[state.route] || 'BuildRx';
     }
-    const activeTab = getActiveBottomTab(state.route);
+    const activeTab = state.route === 'analysis' ? 'analysis' : getActiveBottomTab(state.route);
     document.querySelectorAll('.bottom-nav .nav-item').forEach((btn) => {
       const match = btn.getAttribute('data-route') === activeTab;
       btn.classList.toggle('active', match);
       if (match) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
     });
+    updateTopbarUser();
     updateBadge();
+  }
+
+  const topbarUserBtn = document.getElementById('btn-topbar-user');
+  if (topbarUserBtn) {
+    topbarUserBtn.addEventListener('click', () => {
+      if (isSignedInOrGuest()) navigate('settings');
+      else navigate('login');
+    });
+  }
+
+  const topbarSearchForm = document.getElementById('topbar-search-form');
+  const topbarSearchInput = document.getElementById('topbar-search-input');
+  if (topbarSearchForm && topbarSearchInput) {
+    topbarSearchForm.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const q = topbarSearchInput.value.trim();
+      if (!q) {
+        navigate('report-material');
+        return;
+      }
+      const lower = q.toLowerCase();
+      const matchMat = state.entries.some((e) => (e.material || '').toLowerCase().includes(lower));
+      const matchSup = state.entries.some((e) => (e.supplier || '').toLowerCase().includes(lower));
+      if (matchMat) {
+        state.materialSearch = q;
+        navigate('report-material', { pushFromSub: true });
+      } else if (matchSup) {
+        state.supplierSearch = q;
+        navigate('report-supplier', { pushFromSub: true });
+      } else {
+        state.materialSearch = q;
+        navigate('report-material', { pushFromSub: true });
+      }
+    });
   }
 
   headerLeftBtn.addEventListener('click', () => {
@@ -1210,65 +1266,126 @@
     const segments = groupTotals(state.entries, 'material');
     const suppliersCount = new Set(state.entries.map((e) => e.supplier)).size;
     const materialsCount = new Set(state.entries.map((e) => e.material)).size;
+    const paidPct = total > 0 ? Math.round((paidTotal / total) * 100) : 0;
+
+    // Build glossy sparkline polyline from recent spend trend
+    const recentCosts = [...state.entries]
+      .sort((a, b) => (a.date || '').localeCompare(b.date || ''))
+      .slice(-8)
+      .map((e) => Number(e.cost) || 0);
+    const sparkMax = Math.max(1, ...recentCosts);
+    const sparkPts = recentCosts.length >= 2
+      ? recentCosts.map((v, i) => `${((i / (recentCosts.length - 1)) * 76).toFixed(1)},${(20 - (v / sparkMax) * 16).toFixed(1)}`).join(' ')
+      : '0,16 18,12 36,14 54,8 76,4';
 
     viewRoot.innerHTML = `
-      <section class="card donut-card">
-        ${buildDonutSVG(segments, total, 'Total Spend', formatMoney(total))}
-        <div class="donut-meta-row">
-          <div class="donut-meta-item">
-            <span class="donut-meta-label">Paid</span>
-            <span class="donut-meta-val is-paid">${formatMoney(paidTotal)}</span>
+      <div class="spends-head-row">
+        <div>
+          <div class="page-breadcrumb">Overview / <span>Spends</span></div>
+          <h1 class="page-display-title">Spends</h1>
+        </div>
+        <div class="spends-head-actions">
+          <button type="button" class="pill-action-glass" id="spends-quick-30d">${ICONS.calendar}<span>Last 30 Days</span></button>
+          <button type="button" class="pill-action-glass" id="spends-quick-pdf">${ICONS.download}<span>Export PDF</span></button>
+          <button type="button" class="btn btn-primary btn-sm" id="spends-quick-add">${ICONS.plus}<span>Add Spend</span></button>
+        </div>
+      </div>
+
+      <section class="card donut-card donut-hero">
+        <div class="donut-hero-ring">
+          ${buildDonutSVG(segments, total, 'Total Spend', formatMoney(total))}
+          <svg class="donut-sparkline" viewBox="0 0 76 22" aria-hidden="true">
+            <defs>
+              <linearGradient id="sparkGrad" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#3B5BDB"/>
+                <stop offset="100%" stop-color="#E5A93C"/>
+              </linearGradient>
+            </defs>
+            <polyline points="${sparkPts}" fill="none" stroke="url(#sparkGrad)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+
+        <div class="donut-kpi-bar">
+          <div class="donut-kpi">
+            <span class="donut-kpi-label"><span class="kpi-dot" style="background:#3B5BDB"></span>Paid</span>
+            <span class="donut-kpi-val">${formatMoney(paidTotal)} <span class="kpi-pill">${paidPct}%</span></span>
           </div>
-          <div class="donut-meta-item">
-            <span class="donut-meta-label">Unpaid</span>
-            <span class="donut-meta-val is-unpaid">${formatMoney(unpaidTotal)}</span>
+          <div class="donut-kpi">
+            <span class="donut-kpi-label"><span class="kpi-dot" style="background:#E5A93C"></span>Unpaid</span>
+            <span class="donut-kpi-val">${formatMoney(unpaidTotal)}</span>
           </div>
-          <div class="donut-meta-item">
-            <span class="donut-meta-label">Entries</span>
-            <span class="donut-meta-val">${state.entries.length}</span>
+          <div class="donut-kpi">
+            <span class="donut-kpi-label"><span class="kpi-dot" style="background:#64748B"></span>Entries</span>
+            <span class="donut-kpi-val">${state.entries.length}</span>
+          </div>
+          <div class="donut-kpi">
+            <span class="donut-kpi-label"><span class="kpi-dot" style="background:#64748B"></span>Active Suppliers</span>
+            <span class="donut-kpi-val">${suppliersCount}</span>
           </div>
         </div>
       </section>
 
-      <div class="menu-stack">
-        <button type="button" class="tile-btn is-primary" id="btn-go-analysis">
+      <div class="menu-stack bento-grid">
+        <button type="button" class="tile-btn is-primary bento-tile" id="btn-go-analysis">
           <span class="tile-icon">${ICONS.chart}</span>
           <span class="tile-body">
             <div class="tile-title">Analysis</div>
             <div class="tile-sub">Interactive chart & category breakdown</div>
+            <div class="bento-cta">View Analytics →</div>
           </span>
           <span class="tile-chevron">${ICONS.chevronRight}</span>
         </button>
 
-        <button type="button" class="tile-btn" id="btn-report-date">
+        <button type="button" class="tile-btn bento-tile" id="btn-report-date">
           <span class="tile-icon">${ICONS.calendar}</span>
           <span class="tile-body">
             <div class="tile-title">Report (By Date)</div>
             <div class="tile-sub">Pick From & To dates, download PDF</div>
+            <div class="bento-cta">Generate Report →</div>
           </span>
           <span class="tile-chevron">${ICONS.chevronRight}</span>
         </button>
 
-        <button type="button" class="tile-btn" id="btn-report-supplier">
+        <button type="button" class="tile-btn bento-tile" id="btn-report-supplier">
           <span class="tile-icon">${ICONS.truck}</span>
           <span class="tile-body">
             <div class="tile-title">Report (By Supplier)</div>
-            <div class="tile-sub">${suppliersCount} supplier${suppliersCount === 1 ? '' : 's'} tracked</div>
+            <div class="tile-sub">${suppliersCount} supplier${suppliersCount === 1 ? '' : 's'} tracked • Vendor insights</div>
+            <div class="bento-cta">View Suppliers →</div>
           </span>
           <span class="tile-chevron">${ICONS.chevronRight}</span>
         </button>
 
-        <button type="button" class="tile-btn" id="btn-report-material">
+        <button type="button" class="tile-btn bento-tile" id="btn-report-material">
           <span class="tile-icon">${ICONS.box}</span>
           <span class="tile-body">
             <div class="tile-title">Report (By Material)</div>
-            <div class="tile-sub">${materialsCount} material${materialsCount === 1 ? '' : 's'} tracked</div>
+            <div class="tile-sub">${materialsCount} material${materialsCount === 1 ? '' : 's'} tracked • Cost breakdown</div>
+            <div class="bento-cta">View Materials →</div>
           </span>
           <span class="tile-chevron">${ICONS.chevronRight}</span>
         </button>
       </div>
     `;
 
+    document.getElementById('spends-quick-add').addEventListener('click', () => navigate('home'));
+    document.getElementById('spends-quick-30d').addEventListener('click', () => {
+      state.reportQuery = {
+        mode: 'date',
+        from: shiftDaysISO(30),
+        to: todayISO(),
+        value: '',
+        title: `${formatDateShort(shiftDaysISO(30))} – ${formatDateShort(todayISO())}`
+      };
+      navigate('report-view', { pushFromSub: true });
+    });
+    document.getElementById('spends-quick-pdf').addEventListener('click', () => {
+      if (state.entries.length === 0) {
+        showToast('No spend entries to export');
+        return;
+      }
+      downloadReportPDF(state.entries, 'All Project Spends');
+    });
     document.getElementById('btn-go-analysis').addEventListener('click', () => {
       state.analysisSelectedKey = null;
       navigate('analysis', { pushFromSub: true });
@@ -1869,8 +1986,10 @@
         ctx.fillRect(0, 0, W, H);
 
         // Top accent bar
-        ctx.fillStyle = '#0071E3';
+        ctx.fillStyle = '#3B5BDB';
         ctx.fillRect(0, 0, W, 14);
+        ctx.fillStyle = '#E5A93C';
+        ctx.fillRect(W * 0.65, 0, W * 0.35, 14);
 
         let y = 78;
         ctx.fillStyle = '#1D1D1F';
@@ -1878,14 +1997,14 @@
         ctx.textAlign = 'left';
         ctx.fillText('BuildRx — Spend Report', M, y);
 
-        ctx.fillStyle = '#86868B';
+        ctx.fillStyle = '#64748B';
         ctx.font = `500 22px ${font}`;
         ctx.textAlign = 'right';
         ctx.fillText(`Generated: ${formatDateShort(todayISO())}`, W - M, y - 4);
 
         y += 38;
         ctx.textAlign = 'left';
-        ctx.fillStyle = '#515154';
+        ctx.fillStyle = '#475569';
         ctx.font = `600 24px ${font}`;
         ctx.fillText(subtitle, M, y);
 
@@ -1896,9 +2015,9 @@
           const boxW = (W - M * 2 - 36) / 3;
           const boxH = 104;
           const cards = [
-            { label: 'TOTAL SPEND', value: formatMoney(total), color: '#1D1D1F', bg: '#F5F5F7' },
-            { label: 'PAID', value: formatMoney(paid), color: '#248A3D', bg: '#E8F8ED' },
-            { label: 'UNPAID', value: formatMoney(unpaid), color: '#D70015', bg: '#FFECEB' }
+            { label: 'TOTAL SPEND', value: formatMoney(total), color: '#1E293B', bg: '#F1F5F9' },
+            { label: 'PAID', value: formatMoney(paid), color: '#2F55C8', bg: '#EEF2FF' },
+            { label: 'UNPAID', value: formatMoney(unpaid), color: '#B47B19', bg: '#FEF7E6' }
           ];
           cards.forEach((c, ci) => {
             const bx = M + ci * (boxW + 18);
