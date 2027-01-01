@@ -24,8 +24,8 @@
   const UNITS = ['bags', 'tons', 'pcs', 'cft', 'kg', 'm', 'ltr', 'load', 'box', ''];
 
   const CHART_COLORS = [
-    '#3B5BDB', '#E5A93C', '#4DABF7', '#748FFC', '#D49A3A',
-    '#228BE6', '#5C7CFA', '#F0B849', '#6C7A9C', '#A68854'
+    '#23525E', '#FF5B1A', '#3B7A8A', '#F28B5B', '#173840',
+    '#E04D12', '#5C98A8', '#B8A88E', '#2F6A78', '#FF844F'
   ];
 
   const ICONS = {
@@ -260,7 +260,7 @@
     const resolved = mode === 'dark' || (mode === 'system' && prefersDark) ? 'dark' : 'light';
     document.documentElement.dataset.theme = resolved;
     const meta = document.getElementById('meta-theme-color');
-    if (meta) meta.setAttribute('content', resolved === 'dark' ? '#0D1324' : '#2E3F6B');
+    if (meta) meta.setAttribute('content', resolved === 'dark' ? '#112930' : '#EEE9DF');
   }
 
   function applyFontScale(scale) {
@@ -1297,8 +1297,8 @@
           <svg class="donut-sparkline" viewBox="0 0 76 22" aria-hidden="true">
             <defs>
               <linearGradient id="sparkGrad" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stop-color="#3B5BDB"/>
-                <stop offset="100%" stop-color="#E5A93C"/>
+                <stop offset="0%" stop-color="#23525E"/>
+                <stop offset="100%" stop-color="#FF5B1A"/>
               </linearGradient>
             </defs>
             <polyline points="${sparkPts}" fill="none" stroke="url(#sparkGrad)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
@@ -1307,11 +1307,11 @@
 
         <div class="donut-kpi-bar">
           <div class="donut-kpi">
-            <span class="donut-kpi-label"><span class="kpi-dot" style="background:#3B5BDB"></span>Paid</span>
+            <span class="donut-kpi-label"><span class="kpi-dot" style="background:#23525E"></span>Paid</span>
             <span class="donut-kpi-val">${formatMoney(paidTotal)} <span class="kpi-pill">${paidPct}%</span></span>
           </div>
           <div class="donut-kpi">
-            <span class="donut-kpi-label"><span class="kpi-dot" style="background:#E5A93C"></span>Unpaid</span>
+            <span class="donut-kpi-label"><span class="kpi-dot" style="background:#FF5B1A"></span>Unpaid</span>
             <span class="donut-kpi-val">${formatMoney(unpaidTotal)}</span>
           </div>
           <div class="donut-kpi">
@@ -1986,25 +1986,25 @@
         ctx.fillRect(0, 0, W, H);
 
         // Top accent bar
-        ctx.fillStyle = '#3B5BDB';
+        ctx.fillStyle = '#23525E';
         ctx.fillRect(0, 0, W, 14);
-        ctx.fillStyle = '#E5A93C';
-        ctx.fillRect(W * 0.65, 0, W * 0.35, 14);
+        ctx.fillStyle = '#FF5B1A';
+        ctx.fillRect(W * 0.72, 0, W * 0.28, 14);
 
         let y = 78;
-        ctx.fillStyle = '#1D1D1F';
+        ctx.fillStyle = '#173840';
         ctx.font = `700 40px ${font}`;
         ctx.textAlign = 'left';
         ctx.fillText('BuildRx — Spend Report', M, y);
 
-        ctx.fillStyle = '#64748B';
+        ctx.fillStyle = '#566E75';
         ctx.font = `500 22px ${font}`;
         ctx.textAlign = 'right';
         ctx.fillText(`Generated: ${formatDateShort(todayISO())}`, W - M, y - 4);
 
         y += 38;
         ctx.textAlign = 'left';
-        ctx.fillStyle = '#475569';
+        ctx.fillStyle = '#3B5259';
         ctx.font = `600 24px ${font}`;
         ctx.fillText(subtitle, M, y);
 
@@ -2015,9 +2015,9 @@
           const boxW = (W - M * 2 - 36) / 3;
           const boxH = 104;
           const cards = [
-            { label: 'TOTAL SPEND', value: formatMoney(total), color: '#1E293B', bg: '#F1F5F9' },
-            { label: 'PAID', value: formatMoney(paid), color: '#2F55C8', bg: '#EEF2FF' },
-            { label: 'UNPAID', value: formatMoney(unpaid), color: '#B47B19', bg: '#FEF7E6' }
+            { label: 'TOTAL SPEND', value: formatMoney(total), color: '#173840', bg: '#EEE9DF' },
+            { label: 'PAID', value: formatMoney(paid), color: '#23525E', bg: '#E1ECEF' },
+            { label: 'UNPAID', value: formatMoney(unpaid), color: '#FF5B1A', bg: '#FFECE4' }
           ];
           cards.forEach((c, ci) => {
             const bx = M + ci * (boxW + 18);
