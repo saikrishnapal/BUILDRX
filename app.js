@@ -154,6 +154,15 @@
     historyStack: [],
     // View states
     expandedUnpaidId: null,
+    expandedPartialId: null,
+    partialPayId: null,
+    partialDetailId: null,
+    partialRange: {
+      from: shiftDaysISO(30),
+      to: todayISO()
+    },
+    partialSearch: '',
+    partialReturnRoute: 'partial-list',
     analysisFilter: 'all', // all | paid | unpaid
     analysisSelectedKey: null,
     analysisExcludedKeys: new Set(),
@@ -340,12 +349,58 @@
     });
   }
 
+  /* ---------- Partial Payment Helpers ---------- */
+  function getPaidAmount(e) {
+    const cost = Number(e.cost) || 0;
+    if (e.status === 'paid') return cost;
+    if (Array.isArray(e.payments) && e.payments.length > 0) {
+      const sum = e.payments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+      return Math.min(cost, sum);
+    }
+    return Math.min(cost, Number(e.paidAmount) || 0);
+  }
+
+  function getOutstanding(e) {
+    const cost = Number(e.cost) || 0;
+    if (e.status === 'paid') return 0;
+    return Math.max(0, cost - getPaidAmount(e));
+  }
+
+  function isPendingEntry(e) {
+    return e.status === 'unpaid' || e.status === 'partial' || getOutstanding(e) > 0.001;
+  }
+
+  function getNextPartialId() {
+    let maxNum = 0;
+    for (const e of state.entries) {
+      const pid = String(e.partialId || '');
+      const m = pid.match(/^PP-(\d+)$/i);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (n > maxNum) maxNum = n;
+      }
+    }
+    return `PP-${maxNum + 1}`;
+  }
+
+  function formatStatusLabel(e) {
+    if (e.status === 'partial') return 'Partial Paid';
+    if (e.status === 'paid') return 'Paid';
+    return 'Unpaid';
+  }
+
+  function statusPillClass(e) {
+    if (e.status === 'partial') return 'is-partial';
+    if (e.status === 'paid') return 'is-paid';
+    return 'is-unpaid';
+  }
+
   /* ---------- Badge & Drawer Updates ---------- */
   function updateBadge() {
-    const unpaidCount = state.entries.filter((e) => e.status === 'unpaid').length;
+    const unpaidCount = state.entries.filter(isPendingEntry).length;
     unpaidBadge.textContent = unpaidCount > 99 ? '99+' : String(unpaidCount);
     unpaidBadge.hidden = unpaidCount === 0;
-    drawerStats.textContent = `${state.entries.length} entries • ${unpaidCount} unpaid`;
+    drawerStats.textContent = `${state.entries.length} entries • ${unpaidCount} pending`;
   }
 
   function openDrawer() {
@@ -375,6 +430,7 @@
       { route: 'spends', label: 'Spends Overview', icon: ICONS.donut },
       { route: 'unpaid', label: 'Unpaid Bills', icon: ICONS.bell, count: unpaidCount },
       { route: 'analysis', label: 'Spend Analysis', icon: ICONS.chart },
+      { route: 'partial-date', label: 'Partial Paid', icon: ICONS.chart },
       { route: 'report-date', label: 'Report (By Date)', icon: ICONS.calendar },
       { route: 'report-supplier', label: 'Report (By Supplier)', icon: ICONS.truck },
       { route: 'report-material', label: 'Report (By Material)', icon: ICONS.box },
@@ -452,6 +508,10 @@
     'edit-date': 'Edit Spends',
     'edit-list': 'Select Spend',
     'edit-item': 'Edit Spend',
+    'partial-pay': 'Partial Payment',
+    'partial-date': 'Partial Paid',
+    'partial-list': 'Partial Paid',
+    'partial-detail': 'Partial Paid Report',
     about: 'About',
     rooms: 'Shared Rooms',
     login: 'Sign In',
@@ -462,7 +522,8 @@
 
   const PROTECTED_ROUTES = new Set([
     'rooms', 'spends', 'unpaid', 'analysis', 'report-date', 'report-supplier',
-    'report-material', 'report-view', 'settings', 'edit-date', 'edit-list', 'edit-item'
+    'report-material', 'report-view', 'settings', 'edit-date', 'edit-list', 'edit-item',
+    'partial-pay', 'partial-date', 'partial-list', 'partial-detail'
   ]);
 
   const BACK_FALLBACK = {
@@ -477,6 +538,10 @@
     'edit-date': 'settings',
     'edit-list': 'edit-date',
     'edit-item': 'edit-list',
+    'partial-pay': 'unpaid',
+    'partial-date': 'spends',
+    'partial-list': 'partial-date',
+    'partial-detail': 'partial-list',
     about: 'home',
     rooms: 'home',
     login: 'home',
@@ -487,7 +552,7 @@
 
   function getActiveBottomTab(route) {
     if (route === 'home') return 'home';
-    if (['spends', 'analysis', 'report-date', 'report-supplier', 'report-material', 'report-view', 'unpaid'].includes(route)) return 'spends';
+    if (['spends', 'analysis', 'report-date', 'report-supplier', 'report-material', 'report-view', 'unpaid', 'partial-pay', 'partial-date', 'partial-list', 'partial-detail'].includes(route)) return 'spends';
     if (['settings', 'edit-date', 'edit-list', 'edit-item'].includes(route)) return 'settings';
     if (route === 'about') return 'about';
     return 'home';
@@ -535,6 +600,10 @@
           ? 'report-material'
           : 'report-date';
       navigate(target, { replace: true });
+      return;
+    }
+    if (state.route === 'partial-detail') {
+      navigate(state.partialReturnRoute || 'partial-list', { replace: true });
       return;
     }
     if (state.route === 'edit-item') {
@@ -891,6 +960,10 @@
       case 'edit-date': renderEditDate(); break;
       case 'edit-list': renderEditList(); break;
       case 'edit-item': renderEditItem(); break;
+      case 'partial-pay': renderPartialPay(); break;
+      case 'partial-date': renderPartialDate(); break;
+      case 'partial-list': renderPartialList(); break;
+      case 'partial-detail': renderPartialDetail(); break;
       case 'about': renderAbout(); break;
       case 'rooms': renderRooms(); break;
       case 'login': renderLogin(); break;
@@ -905,8 +978,8 @@
   function renderHome() {
     const today = todayISO();
     const totalSpend = state.entries.reduce((s, e) => s + (Number(e.cost) || 0), 0);
-    const unpaidEntries = state.entries.filter((e) => e.status === 'unpaid');
-    const unpaidTotal = unpaidEntries.reduce((s, e) => s + (Number(e.cost) || 0), 0);
+    const unpaidEntries = state.entries.filter(isPendingEntry);
+    const unpaidTotal = unpaidEntries.reduce((s, e) => s + getOutstanding(e), 0);
     const cur = state.settings.currency || '₹';
     let selectedStatus = 'paid';
 
@@ -1134,19 +1207,19 @@
     });
   }
 
-  /* ----- 2. UNPAID BILLS (Bell Icon Page) ----- */
+  /* ----- 2. UNPAID / PENDING BILLS (Bell Icon Page) ----- */
   function renderUnpaid() {
     const unpaid = state.entries
-      .filter((e) => e.status === 'unpaid')
+      .filter(isPendingEntry)
       .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-    const total = unpaid.reduce((s, e) => s + (Number(e.cost) || 0), 0);
+    const total = unpaid.reduce((s, e) => s + getOutstanding(e), 0);
 
     if (unpaid.length === 0) {
       viewRoot.innerHTML = `
         <div class="card empty-state">
           <div class="empty-icon is-paid">${ICONS.check}</div>
           <h2 class="empty-title">All caught up!</h2>
-          <p class="empty-desc">No pending unpaid bills right now.</p>
+          <p class="empty-desc">No pending payments right now.</p>
           <button type="button" class="btn btn-primary btn-sm" id="btn-back-home">Add New Spend</button>
         </div>`;
       document.getElementById('btn-back-home').addEventListener('click', () => navigate('home'));
@@ -1157,7 +1230,7 @@
       <div class="summary-banner">
         <div>
           <div class="summary-banner-title">${unpaid.length} Pending Payment${unpaid.length > 1 ? 's' : ''}</div>
-          <div class="section-sub">Tap a bill to see details or mark as paid</div>
+          <div class="section-sub">Tap a bill for details, Partial Pay, or mark Paid</div>
         </div>
         <div class="summary-banner-total">${formatMoney(total)}</div>
       </div>
@@ -1166,23 +1239,26 @@
         ${unpaid
           .map((e) => {
             const expanded = state.expandedUnpaidId === e.id;
+            const paidAmt = getPaidAmount(e);
+            const outAmt = getOutstanding(e);
             return `
             <article class="unpaid-card ${expanded ? 'expanded' : ''}" data-card-id="${escapeHTML(e.id)}">
               <div class="unpaid-header">
                 <button type="button" class="unpaid-main-toggle" data-toggle-id="${escapeHTML(e.id)}" aria-expanded="${expanded}">
-                  <span class="unpaid-title">${escapeHTML(e.material)}</span>
-                  <span class="unpaid-meta">${formatMoney(e.cost)} • ${escapeHTML(e.supplier)} • ${formatDateCompact(e.date)}</span>
+                  <span class="unpaid-title">${escapeHTML(e.material)} ${e.partialId ? `<span class="pp-id-btn" style="font-size:0.66rem;padding:1px 6px;margin-left:4px">${escapeHTML(e.partialId)}</span>` : ''}</span>
+                  <span class="unpaid-meta">${formatMoney(outAmt)} due${paidAmt > 0 ? ` (${formatMoney(paidAmt)} paid)` : ''} • ${escapeHTML(e.supplier)} • ${formatDateCompact(e.date)}</span>
                 </button>
-                <button type="button" class="btn btn-paid btn-sm" data-mark-paid="${escapeHTML(e.id)}">
-                  ${ICONS.check}<span>Paid</span>
-                </button>
+                <div class="unpaid-header-actions">
+                  <button type="button" class="btn btn-partial btn-sm" data-partial-pay="${escapeHTML(e.id)}">Partial Pay</button>
+                  <button type="button" class="btn btn-paid btn-sm" data-mark-paid="${escapeHTML(e.id)}">${ICONS.check}<span>Paid</span></button>
+                </div>
                 <span class="unpaid-chev">${ICONS.chevronRight}</span>
               </div>
               ${expanded ? `
               <div class="unpaid-details">
                 <div class="detail-grid">
                   <div>
-                    <div class="detail-label">Cost</div>
+                    <div class="detail-label">Total Cost</div>
                     <div class="detail-val">${formatMoney(e.cost)}</div>
                   </div>
                   <div>
@@ -1197,11 +1273,19 @@
                     <div class="detail-label">Date</div>
                     <div class="detail-val">${formatDateShort(e.date)}</div>
                   </div>
+                  ${paidAmt > 0 ? `
+                  <div>
+                    <div class="detail-label">Paid So Far</div>
+                    <div class="detail-val" style="color:var(--paid)">${formatMoney(paidAmt)}</div>
+                  </div>
+                  <div>
+                    <div class="detail-label">Outstanding</div>
+                    <div class="detail-val" style="color:var(--unpaid)">${formatMoney(outAmt)}</div>
+                  </div>` : ''}
                 </div>
                 <div class="detail-actions">
-                  <button type="button" class="btn btn-primary btn-sm" style="flex:1" data-mark-paid="${escapeHTML(e.id)}">
-                    ${ICONS.check}<span>Mark as Paid</span>
-                  </button>
+                  <button type="button" class="btn btn-partial btn-sm" style="flex:1" data-partial-pay="${escapeHTML(e.id)}">Pay Partially</button>
+                  <button type="button" class="btn btn-primary btn-sm" style="flex:1" data-mark-paid="${escapeHTML(e.id)}">${ICONS.check}<span>Paid</span></button>
                 </div>
               </div>` : ''}
             </article>`;
@@ -1218,6 +1302,13 @@
       });
     });
 
+    viewRoot.querySelectorAll('[data-partial-pay]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.partialPayId = btn.getAttribute('data-partial-pay');
+        navigate('partial-pay', { pushFromSub: true });
+      });
+    });
+
     viewRoot.querySelectorAll('[data-mark-paid]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.getAttribute('data-mark-paid');
@@ -1225,7 +1316,14 @@
         if (!entry) return;
         const prevStatus = entry.status;
         const prevPaidDate = entry.paidDate;
+        const prevPaidAmt = entry.paidAmount;
+        const prevPayments = Array.isArray(entry.payments) ? [...entry.payments] : [];
+        const remaining = getOutstanding(entry);
+        if (entry.status === 'partial' && remaining > 0.001) {
+          entry.payments = [...prevPayments, { amount: remaining, date: todayISO() }];
+        }
         entry.status = 'paid';
+        entry.paidAmount = Number(entry.cost) || 0;
         entry.paidDate = todayISO();
         saveEntries();
         cloudUpdateEntry(entry);
@@ -1235,6 +1333,8 @@
         showToast(`${entry.material} marked Paid`, 'Undo', () => {
           entry.status = prevStatus;
           entry.paidDate = prevPaidDate;
+          entry.paidAmount = prevPaidAmt;
+          entry.payments = prevPayments;
           saveEntries();
           cloudUpdateEntry(entry);
           updateBadge();
@@ -1242,6 +1342,492 @@
         });
       });
     });
+  }
+
+  /* ----- 2b. PARTIAL PAYMENT FORM (from Bell / Unpaid Bills) ----- */
+  function renderPartialPay() {
+    const entry = state.entries.find((e) => e.id === state.partialPayId);
+    if (!entry) {
+      navigate('unpaid', { replace: true });
+      return;
+    }
+    const outstanding = getOutstanding(entry);
+    const cur = state.settings.currency || '₹';
+
+    viewRoot.innerHTML = `
+      <section class="card">
+        <div class="section-heading" style="margin-bottom:10px">
+          <div>
+            <h1 class="section-title">${escapeHTML(entry.material)}</h1>
+            <p class="section-sub">${escapeHTML(entry.supplier)} • Total ${formatMoney(entry.cost)}${entry.partialId ? ` • ${escapeHTML(entry.partialId)}` : ''}</p>
+          </div>
+          ${entry.partialId ? `<span class="pp-card-badge">${escapeHTML(entry.partialId)}</span>` : ''}
+        </div>
+
+        <div class="outstanding-box">
+          <span class="outstanding-label">Outstanding</span>
+          <span class="outstanding-val">${formatMoney(outstanding)}</span>
+        </div>
+
+        <form id="partial-pay-form" class="entry-form" novalidate>
+          <div class="field">
+            <label class="field-label" for="pp-amount">Pay Out Amount</label>
+            <div class="input-prefix-wrap">
+              <span class="input-prefix">${escapeHTML(cur)}</span>
+              <input type="number" id="pp-amount" class="input" inputmode="decimal" step="any" min="0.01" max="${outstanding}" placeholder="0" required />
+            </div>
+            <span class="field-error" id="pp-amount-error" hidden></span>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="pp-date">Date</label>
+            <input type="date" id="pp-date" class="input" value="${todayISO()}" required />
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block">Pay Partially →</button>
+        </form>
+      </section>
+    `;
+
+    document.getElementById('partial-pay-form').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const amtEl = document.getElementById('pp-amount');
+      const errEl = document.getElementById('pp-amount-error');
+      const dateVal = document.getElementById('pp-date').value || todayISO();
+      const amount = parseFloat(amtEl.value);
+
+      errEl.hidden = true;
+      amtEl.classList.remove('has-error');
+
+      if (!Number.isFinite(amount) || amount <= 0) {
+        errEl.textContent = 'Enter a valid payment amount';
+        errEl.hidden = false;
+        amtEl.classList.add('has-error');
+        amtEl.focus();
+        return;
+      }
+      if (amount > outstanding + 0.001) {
+        errEl.textContent = `Amount cannot exceed outstanding (${formatMoney(outstanding)})`;
+        errEl.hidden = false;
+        amtEl.classList.add('has-error');
+        amtEl.focus();
+        return;
+      }
+
+      if (!Array.isArray(entry.payments)) entry.payments = [];
+      entry.payments.push({ amount, date: dateVal });
+
+      if (!entry.partialId) {
+        entry.partialId = getNextPartialId();
+      }
+
+      const newPaid = entry.payments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+      entry.paidAmount = Math.min(Number(entry.cost) || 0, newPaid);
+
+      if (entry.paidAmount >= (Number(entry.cost) || 0) - 0.001) {
+        entry.status = 'paid';
+        entry.paidAmount = Number(entry.cost) || 0;
+        entry.paidDate = dateVal;
+        showToast(`${entry.material} (${entry.partialId}) fully paid!`);
+      } else {
+        entry.status = 'partial';
+        showToast(`Recorded ${formatMoney(amount)} for ${entry.partialId}`);
+      }
+
+      saveEntries();
+      cloudUpdateEntry(entry);
+      updateBadge();
+      navigate('unpaid', { replace: true });
+    });
+  }
+
+  /* ----- 2c. PARTIAL PAID FLOW (Date Range -> List -> Full Report) ----- */
+  function getPartialEntries() {
+    return state.entries.filter((e) => Boolean(e.partialId) || e.status === 'partial' || (Array.isArray(e.payments) && e.payments.length > 0));
+  }
+
+  function renderPartialDate() {
+    const totalPP = getPartialEntries().length;
+    viewRoot.innerHTML = `
+      <section class="card">
+        <div class="section-heading">
+          <div>
+            <h1 class="section-title">Enter Date Range</h1>
+            <p class="section-sub">Filter partially paid bills by date</p>
+          </div>
+        </div>
+        <form id="pp-date-form" class="entry-form">
+          <div class="field">
+            <label class="field-label" for="pp-from">From</label>
+            <input type="date" id="pp-from" class="input" value="${escapeHTML(state.partialRange.from)}" required />
+          </div>
+          <div class="field">
+            <label class="field-label" for="pp-to">To</label>
+            <input type="date" id="pp-to" class="input" value="${escapeHTML(state.partialRange.to)}" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Next →</button>
+          <button type="button" class="btn btn-secondary btn-block" id="btn-pp-show-all">Show All Entries (${totalPP}) →</button>
+        </form>
+      </section>
+    `;
+
+    document.getElementById('pp-date-form').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      let from = document.getElementById('pp-from').value;
+      let to = document.getElementById('pp-to').value;
+      if (from > to) [from, to] = [to, from];
+      state.partialRange = { from, to };
+      state.partialSearch = '';
+      navigate('partial-list', { pushFromSub: true });
+    });
+
+    document.getElementById('btn-pp-show-all').addEventListener('click', () => {
+      const all = getPartialEntries();
+      const dates = all.map((e) => e.date).filter(Boolean).sort();
+      state.partialRange = {
+        from: dates[0] || '2000-01-01',
+        to: dates[dates.length - 1] || todayISO()
+      };
+      state.partialSearch = '';
+      navigate('partial-list', { pushFromSub: true });
+    });
+  }
+
+  function renderPartialList() {
+    const q = state.partialSearch.trim().toLowerCase();
+    const list = getPartialEntries()
+      .filter((e) => (!state.partialRange.from || e.date >= state.partialRange.from) && (!state.partialRange.to || e.date <= state.partialRange.to))
+      .filter((e) => !q || (e.partialId || '').toLowerCase().includes(q) || (e.material || '').toLowerCase().includes(q) || (e.supplier || '').toLowerCase().includes(q))
+      .sort((a, b) => {
+        const na = parseInt((a.partialId || '').replace(/\D/g, ''), 10) || 0;
+        const nb = parseInt((b.partialId || '').replace(/\D/g, ''), 10) || 0;
+        return nb - na;
+      });
+
+    viewRoot.innerHTML = `
+      <div class="search-wrap">
+        ${ICONS.search}
+        <input type="search" id="pp-search" class="input" placeholder="Search PP-1, material, supplier..." value="${escapeHTML(state.partialSearch)}" />
+      </div>
+
+      ${list.length === 0 ? `
+        <div class="card empty-state">
+          <p class="empty-title">No partial paid entries found</p>
+          <p class="empty-desc">Use <strong>Partial Pay</strong> inside Unpaid Bills (top-right bell icon) to split a payment.</p>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-pp-go-unpaid">Open Unpaid Bills</button>
+        </div>` : `
+      <div>
+        ${list.map((e) => {
+          const expanded = state.expandedPartialId === e.id;
+          const paidAmt = getPaidAmount(e);
+          const outAmt = getOutstanding(e);
+          const pid = e.partialId || 'PP-?';
+          return `
+          <article class="unpaid-card ${expanded ? 'expanded' : ''}">
+            <div class="unpaid-header">
+              <button type="button" class="unpaid-main-toggle" data-pp-toggle="${escapeHTML(e.id)}" aria-expanded="${expanded}" style="flex-direction:row;align-items:center;gap:10px">
+                <span class="pp-card-badge">${escapeHTML(pid)}</span>
+                <span style="min-width:0;display:flex;flex-direction:column">
+                  <span class="unpaid-title">${escapeHTML(e.material)}</span>
+                  <span class="unpaid-meta">${escapeHTML(e.supplier)} • ${outAmt > 0.001 ? `${formatMoney(outAmt)} due` : 'Fully Paid'}</span>
+                </span>
+              </button>
+              <span class="unpaid-chev">${ICONS.chevronRight}</span>
+            </div>
+            ${expanded ? `
+            <div class="unpaid-details">
+              <div class="detail-grid" style="grid-template-columns:repeat(3,1fr)">
+                <div>
+                  <div class="detail-label">Total</div>
+                  <div class="detail-val">${formatMoney(e.cost)}</div>
+                </div>
+                <div>
+                  <div class="detail-label">Paid</div>
+                  <div class="detail-val" style="color:var(--paid)">${formatMoney(paidAmt)}</div>
+                </div>
+                <div>
+                  <div class="detail-label">Outstanding</div>
+                  <div class="detail-val" style="color:var(--unpaid)">${formatMoney(outAmt)}</div>
+                </div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm btn-block" data-pp-report="${escapeHTML(e.id)}">See full report →</button>
+            </div>` : ''}
+          </article>`;
+        }).join('')}
+      </div>`}
+    `;
+
+    const searchEl = document.getElementById('pp-search');
+    searchEl.addEventListener('input', () => {
+      state.partialSearch = searchEl.value;
+      const pos = searchEl.selectionStart;
+      renderPartialList();
+      const next = document.getElementById('pp-search');
+      next.focus();
+      next.setSelectionRange(pos, pos);
+    });
+
+    const goUnpaid = document.getElementById('btn-pp-go-unpaid');
+    if (goUnpaid) goUnpaid.addEventListener('click', () => navigate('unpaid', { pushFromSub: true }));
+
+    viewRoot.querySelectorAll('[data-pp-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-pp-toggle');
+        state.expandedPartialId = state.expandedPartialId === id ? null : id;
+        renderPartialList();
+      });
+    });
+
+    viewRoot.querySelectorAll('[data-pp-report]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.partialDetailId = btn.getAttribute('data-pp-report');
+        state.partialReturnRoute = 'partial-list';
+        navigate('partial-detail', { pushFromSub: true });
+      });
+    });
+  }
+
+  function renderPartialDetail() {
+    const entry = state.entries.find((e) => e.id === state.partialDetailId);
+    if (!entry) {
+      navigate('partial-list', { replace: true });
+      return;
+    }
+    const paidAmt = getPaidAmount(entry);
+    const outAmt = getOutstanding(entry);
+    const payments = Array.isArray(entry.payments) ? entry.payments : [];
+    const pid = entry.partialId || 'PP-—';
+
+    viewRoot.innerHTML = `
+      <div class="pp-report-header">
+        <div class="pp-report-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-pp-pdf">${ICONS.download}<span>Download PDF</span></button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-pp-csv">CSV</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-pp-print" aria-label="Print">${ICONS.printer}</button>
+        </div>
+      </div>
+
+      <section class="card">
+        <div class="section-heading" style="margin-bottom:6px">
+          <div>
+            <div class="detail-label">ID</div>
+            <h1 class="section-title" style="font-family:var(--font-mono)">${escapeHTML(pid)}</h1>
+          </div>
+          <span class="status-pill ${statusPillClass(entry)}">${formatStatusLabel(entry)}</span>
+        </div>
+
+        <div class="pp-meta-grid">
+          <div>
+            <div class="detail-label">Material</div>
+            <div class="detail-val">${escapeHTML(entry.material)}</div>
+          </div>
+          <div>
+            <div class="detail-label">Qty</div>
+            <div class="detail-val">${escapeHTML(formatQty(entry.qty, entry.unit))}</div>
+          </div>
+          <div>
+            <div class="detail-label">Supplier</div>
+            <div class="detail-val">${escapeHTML(entry.supplier)}</div>
+          </div>
+          <div>
+            <div class="detail-label">Bill Date</div>
+            <div class="detail-val">${formatDateShort(entry.date)}</div>
+          </div>
+          <div>
+            <div class="detail-label">Total</div>
+            <div class="detail-val">${formatMoney(entry.cost)}</div>
+          </div>
+          <div>
+            <div class="detail-label">Paid</div>
+            <div class="detail-val" style="color:var(--paid)">${formatMoney(paidAmt)}</div>
+          </div>
+        </div>
+
+        <div class="outstanding-box" style="margin-bottom:16px">
+          <span class="outstanding-label">Outstanding</span>
+          <span class="outstanding-val">${formatMoney(outAmt)}</span>
+        </div>
+
+        <h2 class="section-title" style="font-size:0.96rem;margin-bottom:6px">Payment History</h2>
+        ${payments.length === 0 ? `<p class="section-sub">No installment payments recorded yet.</p>` : `
+          <div class="payment-timeline">
+            ${payments.map((p, i) => `
+              <div class="payment-item">
+                <div>
+                  <div class="payment-item-title">Payment ${i + 1}</div>
+                  <div class="payment-item-date">Date: ${formatDateShort(p.date)}</div>
+                </div>
+                <div class="payment-item-amt">${formatMoney(p.amount)}</div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+
+        ${outAmt > 0.001 ? `
+          <button type="button" class="btn btn-primary btn-block" id="btn-pp-add-more" style="margin-top:16px">Add Payment →</button>
+        ` : ''}
+      </section>
+    `;
+
+    document.getElementById('btn-pp-pdf').addEventListener('click', () => downloadPartialReportPDF(entry));
+    document.getElementById('btn-pp-csv').addEventListener('click', () => {
+      const header = ['ID', 'Material', 'Supplier', 'Payment #', 'Date', 'Amount', 'Total', 'Paid Total', 'Outstanding'];
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = [
+        header.join(','),
+        ...payments.map((p, i) => [pid, entry.material, entry.supplier, i + 1, p.date, p.amount, entry.cost, paidAmt, outAmt].map(esc).join(','))
+      ];
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `BuildRx-${pid}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      showToast('CSV exported');
+    });
+    document.getElementById('btn-pp-print').addEventListener('click', () => window.print());
+    const addMore = document.getElementById('btn-pp-add-more');
+    if (addMore) {
+      addMore.addEventListener('click', () => {
+        state.partialPayId = entry.id;
+        navigate('partial-pay', { pushFromSub: true });
+      });
+    }
+  }
+
+  function downloadPartialReportPDF(entry) {
+    try {
+      const W = 1240;
+      const H = 1754;
+      const M = 76;
+      const font = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif';
+      const paidAmt = getPaidAmount(entry);
+      const outAmt = getOutstanding(entry);
+      const payments = Array.isArray(entry.payments) ? entry.payments : [];
+      const pid = entry.partialId || 'PP';
+
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#23525E';
+      ctx.fillRect(0, 0, W, 16);
+      ctx.fillStyle = '#FF5B1A';
+      ctx.fillRect(W * 0.72, 0, W * 0.28, 16);
+
+      let y = 92;
+      ctx.fillStyle = '#173840';
+      ctx.font = `700 42px ${font}`;
+      ctx.textAlign = 'left';
+      ctx.fillText(`BuildRx — Partial Paid Report (${pid})`, M, y);
+
+      ctx.fillStyle = '#566E75';
+      ctx.font = `500 22px ${font}`;
+      ctx.textAlign = 'right';
+      ctx.fillText(`Generated: ${formatDateShort(todayISO())}`, W - M, y - 4);
+
+      y += 66;
+      const meta = [
+        ['ID', pid],
+        ['Material', entry.material],
+        ['Qty', formatQty(entry.qty, entry.unit)],
+        ['Supplier', entry.supplier],
+        ['Bill Date', formatDateShort(entry.date)]
+      ];
+      ctx.textAlign = 'left';
+      meta.forEach(([k, v]) => {
+        ctx.fillStyle = '#566E75';
+        ctx.font = `600 22px ${font}`;
+        ctx.fillText(`${k}:`, M, y);
+        ctx.fillStyle = '#173840';
+        ctx.font = `700 24px ${font}`;
+        ctx.fillText(String(v), M + 220, y);
+        y += 42;
+      });
+
+      y += 26;
+      const boxW = (W - M * 2 - 36) / 3;
+      const cards = [
+        { label: 'TOTAL', value: formatMoney(entry.cost), color: '#173840', bg: '#EEE9DF' },
+        { label: 'PAID', value: formatMoney(paidAmt), color: '#23525E', bg: '#E1ECEF' },
+        { label: 'OUTSTANDING', value: formatMoney(outAmt), color: '#FF5B1A', bg: '#FFECE4' }
+      ];
+      cards.forEach((c, i) => {
+        const bx = M + i * (boxW + 18);
+        ctx.fillStyle = c.bg;
+        ctx.beginPath();
+        ctx.roundRect(bx, y, boxW, 108, 14);
+        ctx.fill();
+        ctx.fillStyle = '#566E75';
+        ctx.font = `700 18px ${font}`;
+        ctx.fillText(c.label, bx + 22, y + 36);
+        ctx.fillStyle = c.color;
+        ctx.font = `800 32px ${font}`;
+        ctx.fillText(c.value, bx + 22, y + 80);
+      });
+
+      y += 160;
+      ctx.fillStyle = '#173840';
+      ctx.font = `700 28px ${font}`;
+      ctx.fillText('Payment History', M, y);
+      y += 24;
+
+      ctx.fillStyle = '#23525E';
+      ctx.fillRect(M, y, W - M * 2, 54);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `700 21px ${font}`;
+      ctx.fillText('Installment', M + 20, y + 35);
+      ctx.fillText('Date', M + 320, y + 35);
+      ctx.textAlign = 'right';
+      ctx.fillText('Amount', W - M - 20, y + 35);
+      y += 54;
+
+      payments.forEach((p, idx) => {
+        if (idx % 2 === 1) {
+          ctx.fillStyle = '#F7F5F0';
+          ctx.fillRect(M, y, W - M * 2, 56);
+        }
+        ctx.strokeStyle = '#E2DDD3';
+        ctx.beginPath();
+        ctx.moveTo(M, y + 56);
+        ctx.lineTo(W - M, y + 56);
+        ctx.stroke();
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#173840';
+        ctx.font = `700 22px ${font}`;
+        ctx.fillText(`Payment ${idx + 1}`, M + 20, y + 36);
+        ctx.font = `500 22px ${font}`;
+        ctx.fillText(formatDateShort(p.date), M + 320, y + 36);
+        ctx.textAlign = 'right';
+        ctx.font = `700 22px ${font}`;
+        ctx.fillText(formatMoney(p.amount), W - M - 20, y + 36);
+        y += 56;
+      });
+
+      const blob = buildPdfFromJpegs([{
+        bytes: dataURLToBytes(canvas.toDataURL('image/jpeg', 0.88)),
+        width: W,
+        height: H
+      }]);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `BuildRx-${pid}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      showToast(`Downloaded ${pid} PDF report`);
+    } catch (err) {
+      window.print();
+    }
   }
 
   /* ----- 3. SPENDS OVERVIEW ----- */
@@ -1261,8 +1847,9 @@
 
   function renderSpends() {
     const total = state.entries.reduce((s, e) => s + (Number(e.cost) || 0), 0);
-    const paidTotal = state.entries.filter((e) => e.status === 'paid').reduce((s, e) => s + (Number(e.cost) || 0), 0);
-    const unpaidTotal = total - paidTotal;
+    const paidTotal = state.entries.reduce((s, e) => s + getPaidAmount(e), 0);
+    const unpaidTotal = Math.max(0, total - paidTotal);
+    const partialCount = getPartialEntries().length;
     const segments = groupTotals(state.entries, 'material');
     const suppliersCount = new Set(state.entries.map((e) => e.supplier)).size;
     const materialsCount = new Set(state.entries.map((e) => e.material)).size;
@@ -1365,6 +1952,16 @@
           </span>
           <span class="tile-chevron">${ICONS.chevronRight}</span>
         </button>
+
+        <button type="button" class="tile-btn bento-tile is-partial-tile" id="btn-partial-paid" style="grid-column:1 / -1">
+          <span class="tile-icon">${ICONS.chart}</span>
+          <span class="tile-body">
+            <div class="tile-title">Partial Paid</div>
+            <div class="tile-sub">${partialCount} split payment record${partialCount === 1 ? '' : 's'} • View PP IDs & installments</div>
+            <div class="bento-cta">Open Partial Paid →</div>
+          </span>
+          <span class="tile-chevron">${ICONS.chevronRight}</span>
+        </button>
       </div>
     `;
 
@@ -1399,17 +1996,35 @@
       state.materialSearch = '';
       navigate('report-material', { pushFromSub: true });
     });
+    document.getElementById('btn-partial-paid').addEventListener('click', () => {
+      navigate('partial-date', { pushFromSub: true });
+    });
   }
 
   /* ----- 4. SPEND ANALYSIS ----- */
   function renderAnalysis() {
     const filtered = state.entries.filter((e) => {
-      if (state.analysisFilter === 'paid') return e.status === 'paid';
-      if (state.analysisFilter === 'unpaid') return e.status === 'unpaid';
+      if (state.analysisFilter === 'paid') return getPaidAmount(e) > 0;
+      if (state.analysisFilter === 'unpaid') return getOutstanding(e) > 0.001;
       return true;
     });
-    const totalAll = filtered.reduce((s, e) => s + (Number(e.cost) || 0), 0);
-    const groups = groupTotals(filtered, 'material');
+    const mapAmt = (e) => {
+      if (state.analysisFilter === 'paid') return getPaidAmount(e);
+      if (state.analysisFilter === 'unpaid') return getOutstanding(e);
+      return Number(e.cost) || 0;
+    };
+    const totalAll = filtered.reduce((s, e) => s + mapAmt(e), 0);
+    const groupsMap = new Map();
+    for (const e of filtered) {
+      const key = e.material || 'Other';
+      const cur = groupsMap.get(key) || { key, value: 0, count: 0 };
+      cur.value += mapAmt(e);
+      cur.count += 1;
+      groupsMap.set(key, cur);
+    }
+    const groups = [...groupsMap.values()]
+      .sort((a, b) => b.value - a.value)
+      .map((item, i) => ({ ...item, color: CHART_COLORS[i % CHART_COLORS.length] }));
 
     // Sort groups according to user's Sort By switch
     const sortedGroups = [...groups].sort((a, b) => {
@@ -1723,8 +2338,8 @@
   function renderReportView() {
     const rows = getFilteredReportEntries();
     const total = rows.reduce((s, e) => s + (Number(e.cost) || 0), 0);
-    const paid = rows.filter((e) => e.status === 'paid').reduce((s, e) => s + (Number(e.cost) || 0), 0);
-    const unpaid = total - paid;
+    const paid = rows.reduce((s, e) => s + getPaidAmount(e), 0);
+    const unpaid = Math.max(0, total - paid);
 
     const sortBtn = (col, label, extraClass = '') => {
       const active = state.reportSort.key === col;
@@ -1790,8 +2405,10 @@
                 <td class="num-col">${escapeHTML(formatQty(e.qty, e.unit))}</td>
                 <td class="num-col"><strong>${formatMoney(e.cost)}</strong></td>
                 <td>${escapeHTML(e.supplier)}</td>
-                <td><span class="status-pill ${e.status === 'paid' ? 'is-paid' : 'is-unpaid'}">${e.status === 'paid' ? 'Paid' : 'Unpaid'}</span></td>
-                <td style="white-space:nowrap">${e.status === 'paid' && e.paidDate ? formatDateCompact(e.paidDate) : '—'}</td>
+                <td><span class="status-pill ${statusPillClass(e)}">${formatStatusLabel(e)}</span></td>
+                <td style="white-space:nowrap">${e.partialId
+                  ? `<button type="button" class="pp-id-btn" data-open-pp="${escapeHTML(e.id)}">${escapeHTML(e.partialId)}</button>`
+                  : (e.status === 'paid' && e.paidDate ? formatDateCompact(e.paidDate) : '—')}</td>
               </tr>`
               )
               .join('')}
@@ -1817,6 +2434,15 @@
           state.reportSort.dir = col === 'date' || col === 'cost' ? 'desc' : 'asc';
         }
         renderReportView();
+      });
+    });
+
+    viewRoot.querySelectorAll('[data-open-pp]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        state.partialDetailId = btn.getAttribute('data-open-pp');
+        state.partialReturnRoute = 'report-view';
+        navigate('partial-detail', { pushFromSub: true });
       });
     });
 
@@ -2083,19 +2709,20 @@
           ctx.fillText(truncateCanvasText(ctx, e.supplier, cols[4].w), cols[4].x, y + 34);
 
           const isPaid = e.status === 'paid';
-          ctx.fillStyle = isPaid ? '#E6F6EF' : '#FDECEB';
+          const isPartial = e.status === 'partial';
+          ctx.fillStyle = isPaid ? '#E1ECEF' : (isPartial ? '#FFECE4' : '#FDECEB');
           ctx.beginPath();
-          ctx.roundRect(cols[5].x + 6, y + 12, cols[5].w - 12, 30, 15);
+          ctx.roundRect(cols[5].x + 2, y + 12, cols[5].w - 4, 30, 15);
           ctx.fill();
-          ctx.fillStyle = isPaid ? '#0C8357' : '#C83628';
-          ctx.font = `700 17px ${font}`;
+          ctx.fillStyle = isPaid ? '#23525E' : (isPartial ? '#FF5B1A' : '#C83628');
+          ctx.font = `700 15px ${font}`;
           ctx.textAlign = 'center';
-          ctx.fillText(isPaid ? 'Paid' : 'Unpaid', cols[5].x + cols[5].w / 2, y + 33);
+          ctx.fillText(isPaid ? 'Paid' : (isPartial ? 'Partial' : 'Unpaid'), cols[5].x + cols[5].w / 2, y + 32);
 
           ctx.fillStyle = '#4B5563';
-          ctx.font = `500 18px ${font}`;
+          ctx.font = `600 17px ${font}`;
           ctx.textAlign = 'left';
-          ctx.fillText(isPaid && e.paidDate ? formatDateCompact(e.paidDate) : '—', cols[6].x, y + 34);
+          ctx.fillText(e.partialId ? e.partialId : (isPaid && e.paidDate ? formatDateCompact(e.paidDate) : '—'), cols[6].x, y + 34);
 
           y += rowH;
         });
@@ -2148,11 +2775,11 @@
   }
 
   function downloadReportCSV(rows) {
-    const header = ['Date', 'Material', 'Qty', 'Unit', 'Cost', 'Supplier', 'Status', 'Paid Date'];
+    const header = ['Date', 'Material', 'Qty', 'Unit', 'Cost', 'Paid Amount', 'Outstanding', 'Supplier', 'Status', 'Paid Date / PP ID'];
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = [
       header.join(','),
-      ...rows.map((e) => [e.date, e.material, e.qty, e.unit, e.cost, e.supplier, e.status, e.paidDate].map(esc).join(','))
+      ...rows.map((e) => [e.date, e.material, e.qty, e.unit, e.cost, getPaidAmount(e), getOutstanding(e), e.supplier, formatStatusLabel(e), e.partialId ? e.partialId : e.paidDate].map(esc).join(','))
     ];
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -2422,7 +3049,7 @@
             </span>
             <div style="text-align:right">
               <div class="tile-right">${formatMoney(e.cost)}</div>
-              <span class="status-pill ${e.status === 'paid' ? 'is-paid' : 'is-unpaid'}">${e.status === 'paid' ? 'Paid' : 'Unpaid'}</span>
+              <span class="status-pill ${statusPillClass(e)}">${formatStatusLabel(e)}</span>
             </div>
             <span class="tile-chevron">${ICONS.chevronRight}</span>
           </button>`
@@ -2542,7 +3169,15 @@
       entry.unit = document.getElementById('edit-unit').value;
       entry.date = date;
       entry.status = editStatus;
-      entry.paidDate = paidDate;
+      if (editStatus === 'paid') {
+        entry.paidAmount = cost;
+        entry.paidDate = paidDate;
+      } else if (editStatus === 'unpaid') {
+        entry.paidAmount = 0;
+        entry.paidDate = '';
+      } else {
+        entry.paidDate = paidDate;
+      }
 
       saveEntries();
       rememberSuggestion('materials', material);
@@ -3353,14 +3988,14 @@
 
   function computeSignature(entries) {
     return entries
-      .map((e) => `${e.id}:${e.status}:${e.cost}:${e.qty}:${e.date}:${e.paidDate || ''}:${e.material}:${e.supplier}`)
+      .map((e) => `${e.id}:${e.status}:${e.cost}:${e.paidAmount || 0}:${e.partialId || ''}:${(e.payments || []).length}:${e.qty}:${e.date}:${e.paidDate || ''}:${e.material}:${e.supplier}`)
       .join('|');
   }
 
   function updateSyncFooter() {
     if (!drawerStats) return;
-    const unpaidCount = state.entries.filter((e) => e.status === 'unpaid').length;
-    drawerStats.textContent = `${state.entries.length} entries • ${unpaidCount} unpaid • ${syncStateLabel}`;
+    const unpaidCount = state.entries.filter(isPendingEntry).length;
+    drawerStats.textContent = `${state.entries.length} entries • ${unpaidCount} pending • ${syncStateLabel}`;
   }
 
   async function cloudFetchEntries() {
@@ -3411,8 +4046,8 @@
             const unpaidChip = document.querySelector('#home-stat-unpaid');
             if (totalEl && unpaidChip) {
               const totalSpend = state.entries.reduce((s, e) => s + (Number(e.cost) || 0), 0);
-              const unpaidEntries = state.entries.filter((e) => e.status === 'unpaid');
-              const unpaidTotal = unpaidEntries.reduce((s, e) => s + (Number(e.cost) || 0), 0);
+              const unpaidEntries = state.entries.filter(isPendingEntry);
+              const unpaidTotal = unpaidEntries.reduce((s, e) => s + getOutstanding(e), 0);
               totalEl.textContent = formatMoney(totalSpend);
               unpaidChip.querySelector('.stat-chip-label').textContent = `Unpaid (${unpaidEntries.length})`;
               const uv = unpaidChip.querySelector('.stat-chip-val');

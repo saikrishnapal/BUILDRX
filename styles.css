@@ -1926,3 +1926,200 @@ html[data-theme="dark"] .summary-banner-title,
 html[data-theme="dark"] .summary-banner-total {
   color: #FF844F;
 }
+
+/* =====================================================================
+   Partial Payment Feature Styles (60/30/10 Gesso / Petrol / Ember)
+   ===================================================================== */
+.status-pill.is-partial {
+  background: rgba(255, 91, 26, 0.16);
+  color: #C9400B;
+  border: 1px solid rgba(255, 91, 26, 0.30);
+}
+
+html[data-theme="dark"] .status-pill.is-partial {
+  background: rgba(255, 91, 26, 0.22);
+  color: #FF9466;
+  border-color: rgba(255, 132, 79, 0.36);
+}
+
+.pp-id-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(35, 82, 94, 0.32);
+  background: rgba(35, 82, 94, 0.10);
+  color: var(--petrol-deep);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease), transform 100ms var(--ease);
+}
+
+.pp-id-btn:hover {
+  background: var(--petrol);
+  color: #EEE9DF;
+}
+
+.pp-id-btn:active {
+  transform: scale(0.95);
+}
+
+html[data-theme="dark"] .pp-id-btn {
+  background: rgba(238, 233, 223, 0.12);
+  border-color: rgba(238, 233, 223, 0.28);
+  color: #EEE9DF;
+}
+
+.unpaid-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-partial {
+  background: rgba(255, 91, 26, 0.14);
+  color: #C9400B;
+  border: 1px solid rgba(255, 91, 26, 0.26);
+}
+
+.btn-partial:hover {
+  background: #FF5B1A;
+  color: #FFFFFF;
+}
+
+html[data-theme="dark"] .btn-partial {
+  background: rgba(255, 91, 26, 0.22);
+  color: #FF9466;
+  border-color: rgba(255, 132, 79, 0.36);
+}
+
+.outstanding-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, rgba(255, 91, 26, 0.14), rgba(35, 82, 94, 0.08));
+  border: 1px solid rgba(255, 91, 26, 0.28);
+}
+
+.outstanding-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-secondary);
+}
+
+.outstanding-val {
+  font-size: 1.42rem;
+  font-weight: 800;
+  color: var(--accent-deep);
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-theme="dark"] .outstanding-val {
+  color: #FF844F;
+}
+
+.pp-card-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--petrol);
+  color: #EEE9DF;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.pp-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  margin: 12px 0 16px;
+}
+
+.payment-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.payment-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border-left: 3px solid var(--accent);
+}
+
+.payment-item-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.payment-item-date {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.payment-item-amt {
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--petrol-deep);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+html[data-theme="dark"] .payment-item-amt {
+  color: #EEE9DF;
+}
+
+.pp-report-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.pp-report-actions {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  width: 100%;
+}
+
+@media (min-width: 768px) {
+  .pp-report-actions {
+    width: auto;
+  }
+}
+
+.tile-btn.is-partial-tile {
+  background: linear-gradient(135deg, rgba(35, 82, 94, 0.86) 0%, rgba(255, 91, 26, 0.44) 100%);
+  -webkit-backdrop-filter: saturate(190%) blur(24px);
+  backdrop-filter: saturate(190%) blur(24px);
+  border: 1px solid rgba(255, 224, 210, 0.36);
+  box-shadow: 0 12px 30px rgba(23, 56, 64, 0.20), var(--lq-rim-dark);
+}

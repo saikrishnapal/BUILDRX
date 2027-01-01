@@ -21,6 +21,9 @@ async function ensureSchema(sql) {
       date TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'paid',
       paid_date TEXT DEFAULT '',
+      paid_amount DOUBLE PRECISION DEFAULT 0,
+      partial_id TEXT DEFAULT '',
+      payments JSONB DEFAULT '[]'::jsonb,
       supplier TEXT NOT NULL,
       room_id TEXT,
       created_by TEXT,
@@ -30,6 +33,9 @@ async function ensureSchema(sql) {
   `;
   await sql`ALTER TABLE buildrx_entries ADD COLUMN IF NOT EXISTS room_id TEXT`;
   await sql`ALTER TABLE buildrx_entries ADD COLUMN IF NOT EXISTS created_by TEXT`;
+  await sql`ALTER TABLE buildrx_entries ADD COLUMN IF NOT EXISTS paid_amount DOUBLE PRECISION DEFAULT 0`;
+  await sql`ALTER TABLE buildrx_entries ADD COLUMN IF NOT EXISTS partial_id TEXT DEFAULT ''`;
+  await sql`ALTER TABLE buildrx_entries ADD COLUMN IF NOT EXISTS payments JSONB DEFAULT '[]'::jsonb`;
   await sql`CREATE INDEX IF NOT EXISTS buildrx_entries_room_idx ON buildrx_entries (room_id)`;
   await sql`
     CREATE TABLE IF NOT EXISTS buildrx_rooms (
@@ -65,15 +71,28 @@ async function ensureSchema(sql) {
 }
 
 function mapRow(r) {
+  const cost = Number(r.cost) || 0;
+  const status = r.status || 'paid';
+  let payments = [];
+  if (Array.isArray(r.payments)) {
+    payments = r.payments;
+  } else if (typeof r.payments === 'string') {
+    try { payments = JSON.parse(r.payments) || []; } catch (e) { payments = []; }
+  }
+  const hasPaidAmt = r.paid_amount !== null && r.paid_amount !== undefined && Number(r.paid_amount) > 0;
+  const paidAmount = status === 'paid' ? cost : (hasPaidAmt ? Number(r.paid_amount) : 0);
   return {
     id: r.id,
     material: r.material,
-    cost: Number(r.cost),
+    cost,
     qty: Number(r.qty),
     unit: r.unit || '',
     date: r.date,
-    status: r.status || 'paid',
+    status,
     paidDate: r.paid_date || '',
+    paidAmount,
+    partialId: r.partial_id || '',
+    payments,
     supplier: r.supplier,
     roomId: r.room_id || '',
     createdBy: r.created_by || '',
@@ -152,9 +171,14 @@ module.exports = async function handler(req, res) {
       if (!e.id || !e.material || !e.supplier) {
         return res.status(400).json({ error: 'Missing required fields' });
       }
+      const costNum = Number(e.cost) || 0;
+      const statusVal = e.status || 'paid';
+      const paidAmtVal = statusVal === 'paid' ? costNum : (Number(e.paidAmount) || 0);
+      const partialIdVal = String(e.partialId || '');
+      const paymentsJson = JSON.stringify(Array.isArray(e.payments) ? e.payments : []);
       await sql`
-        INSERT INTO buildrx_entries (id, material, cost, qty, unit, date, status, paid_date, supplier, room_id, created_by, updated_at)
-        VALUES (${e.id}, ${e.material}, ${Number(e.cost) || 0}, ${Number(e.qty) || 0}, ${e.unit || ''}, ${e.date}, ${e.status || 'paid'}, ${e.paidDate || ''}, ${e.supplier}, ${roomId}, ${user.id}, NOW())
+        INSERT INTO buildrx_entries (id, material, cost, qty, unit, date, status, paid_date, paid_amount, partial_id, payments, supplier, room_id, created_by, updated_at)
+        VALUES (${e.id}, ${e.material}, ${costNum}, ${Number(e.qty) || 0}, ${e.unit || ''}, ${e.date}, ${statusVal}, ${e.paidDate || ''}, ${paidAmtVal}, ${partialIdVal}, ${paymentsJson}::jsonb, ${e.supplier}, ${roomId}, ${user.id}, NOW())
         ON CONFLICT (id) DO UPDATE SET
           material = EXCLUDED.material,
           cost = EXCLUDED.cost,
@@ -163,6 +187,9 @@ module.exports = async function handler(req, res) {
           date = EXCLUDED.date,
           status = EXCLUDED.status,
           paid_date = EXCLUDED.paid_date,
+          paid_amount = EXCLUDED.paid_amount,
+          partial_id = EXCLUDED.partial_id,
+          payments = EXCLUDED.payments,
           supplier = EXCLUDED.supplier,
           updated_at = NOW()
         WHERE buildrx_entries.room_id = ${roomId}
@@ -185,15 +212,23 @@ module.exports = async function handler(req, res) {
     if (req.method === 'PUT') {
       const e = body;
       if (!e.id) return res.status(400).json({ error: 'Missing entry id' });
+      const costNum = Number(e.cost) || 0;
+      const statusVal = e.status || 'paid';
+      const paidAmtVal = statusVal === 'paid' ? costNum : (Number(e.paidAmount) || 0);
+      const partialIdVal = String(e.partialId || '');
+      const paymentsJson = JSON.stringify(Array.isArray(e.payments) ? e.payments : []);
       await sql`
         UPDATE buildrx_entries
         SET material = ${e.material},
-            cost = ${Number(e.cost) || 0},
+            cost = ${costNum},
             qty = ${Number(e.qty) || 0},
             unit = ${e.unit || ''},
             date = ${e.date},
-            status = ${e.status || 'paid'},
+            status = ${statusVal},
             paid_date = ${e.paidDate || ''},
+            paid_amount = ${paidAmtVal},
+            partial_id = ${partialIdVal},
+            payments = ${paymentsJson}::jsonb,
             supplier = ${e.supplier},
             updated_at = NOW()
         WHERE id = ${e.id} AND room_id = ${roomId}
