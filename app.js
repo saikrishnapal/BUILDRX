@@ -381,7 +381,38 @@
       { route: 'settings', label: 'Settings', icon: ICONS.settings },
       { route: 'about', label: 'About & User Guide', icon: ICONS.info }
     ];
-    drawerList.innerHTML = links
+    const accountHTML = authState.user
+      ? `<div class="drawer-account">
+          <div class="account-card">
+            ${authState.user.image
+              ? `<img class="account-avatar" src="${escapeHTML(authState.user.image)}" alt="${escapeHTML(authState.user.name || 'User')}" />`
+              : `<div class="account-avatar">${escapeHTML((authState.user.name || authState.user.email || 'U').charAt(0).toUpperCase())}</div>`}
+            <div class="account-meta">
+              <div class="account-name">${escapeHTML(authState.user.name || 'Account')}</div>
+              <div class="account-email">${escapeHTML(authState.user.email || '')}</div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm btn-block" id="drawer-logout-btn">Log out</button>
+        </div>`
+      : authState.isGuest
+      ? `<div class="drawer-account">
+          <div class="account-card">
+            <div class="account-avatar">G</div>
+            <div class="account-meta">
+              <div class="account-name">Guest Mode</div>
+              <div class="account-email">Saved locally on this device</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn btn-primary btn-sm" style="flex:1" id="drawer-login-btn">Sign In</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="drawer-exit-guest-btn">Exit</button>
+          </div>
+        </div>`
+      : `<div class="drawer-account">
+          <button type="button" class="btn btn-primary btn-sm btn-block" id="drawer-login-btn">Sign in / Register</button>
+        </div>`;
+
+    drawerList.innerHTML = accountHTML + links
       .map(
         (l) => `
       <button type="button" class="drawer-link ${state.route === l.route ? 'active' : ''}" data-drawer-route="${l.route}">
@@ -391,6 +422,12 @@
       </button>`
       )
       .join('');
+    const dLogin = document.getElementById('drawer-login-btn');
+    if (dLogin) dLogin.addEventListener('click', () => { closeDrawer(); navigate('login'); });
+    const dLogout = document.getElementById('drawer-logout-btn');
+    if (dLogout) dLogout.addEventListener('click', () => { closeDrawer(); handleLogout(); });
+    const dExitGuest = document.getElementById('drawer-exit-guest-btn');
+    if (dExitGuest) dExitGuest.addEventListener('click', () => { closeDrawer(); handleLogout(); });
     drawerList.querySelectorAll('[data-drawer-route]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const target = btn.getAttribute('data-drawer-route');
@@ -414,8 +451,17 @@
     'edit-date': 'Edit Spends',
     'edit-list': 'Select Spend',
     'edit-item': 'Edit Spend',
-    about: 'About'
+    about: 'About',
+    login: 'Sign In',
+    register: 'Create Account',
+    'forgot-password': 'Forgot Password',
+    'reset-password': 'Reset Password'
   };
+
+  const PROTECTED_ROUTES = new Set([
+    'spends', 'unpaid', 'analysis', 'report-date', 'report-supplier',
+    'report-material', 'report-view', 'settings', 'edit-date', 'edit-list', 'edit-item'
+  ]);
 
   const BACK_FALLBACK = {
     spends: 'home',
@@ -429,7 +475,11 @@
     'edit-date': 'settings',
     'edit-list': 'edit-date',
     'edit-item': 'edit-list',
-    about: 'home'
+    about: 'home',
+    login: 'home',
+    register: 'login',
+    'forgot-password': 'login',
+    'reset-password': 'login'
   };
 
   function getActiveBottomTab(route) {
@@ -440,7 +490,18 @@
     return 'home';
   }
 
+  const AUTH_ROUTES = new Set(['login', 'register', 'forgot-password', 'reset-password']);
+  const PUBLIC_ROUTES = new Set(['login', 'register', 'forgot-password', 'reset-password', 'about']);
+
+  function isSignedInOrGuest() {
+    return Boolean(authState.user || authState.isGuest);
+  }
+
   function navigate(route, options = {}) {
+    if (authState.checked && !isSignedInOrGuest() && !PUBLIC_ROUTES.has(route)) {
+      authState.pendingRoute = route;
+      route = 'login';
+    }
     const prev = state.route;
     if (!options.replace && prev !== route) {
       if (['home', 'spends', 'settings', 'about'].includes(route) && !options.pushFromSub) {
@@ -483,10 +544,13 @@
   }
 
   function updateChrome() {
+    const isAuthRoute = AUTH_ROUTES.has(state.route);
+    document.body.classList.toggle('is-auth-route', isAuthRoute);
     const isHome = state.route === 'home';
-    headerLeftIcon.innerHTML = isHome ? ICONS.menu : ICONS.back;
+    headerLeftIcon.innerHTML = (isHome || state.route === 'login') ? ICONS.menu : ICONS.back;
+    headerLeftBtn.style.visibility = state.route === 'login' ? 'hidden' : 'visible';
     headerLeftBtn.setAttribute('aria-label', isHome ? 'Open navigation menu' : 'Go back');
-    if (isHome) {
+    if (isHome || isAuthRoute) {
       headerTitle.className = 'brand-title';
       headerTitle.innerHTML = `${ICONS.brand}<span>BuildRx</span>`;
     } else {
@@ -769,6 +833,10 @@
       case 'edit-list': renderEditList(); break;
       case 'edit-item': renderEditItem(); break;
       case 'about': renderAbout(); break;
+      case 'login': renderLogin(); break;
+      case 'register': renderRegister(); break;
+      case 'forgot-password': renderForgotPassword(); break;
+      case 'reset-password': renderResetPassword(); break;
       default: renderHome();
     }
   }
@@ -782,7 +850,15 @@
     const cur = state.settings.currency || '₹';
     let selectedStatus = 'paid';
 
+    const authBanner = authState.isGuest
+      ? `<div class="auth-banner">
+          <span class="auth-banner-text">Guest mode — saved locally on this device.</span>
+          <button type="button" class="btn btn-primary btn-sm" id="home-signin-btn">Sign In</button>
+        </div>`
+      : '';
+
     viewRoot.innerHTML = `
+      ${authBanner}
       <div class="home-stats">
         <button type="button" class="stat-chip" id="home-stat-total">
           <span class="stat-chip-label">Total Spend</span>
@@ -877,6 +953,8 @@
 
     document.getElementById('home-stat-total').addEventListener('click', () => navigate('spends'));
     document.getElementById('home-stat-unpaid').addEventListener('click', () => navigate('unpaid', { pushFromSub: true }));
+    const homeSignInBtn = document.getElementById('home-signin-btn');
+    if (homeSignInBtn) homeSignInBtn.addEventListener('click', () => navigate('login'));
 
     const statusBtns = viewRoot.querySelectorAll('[data-status]');
     statusBtns.forEach((btn) => {
@@ -896,6 +974,12 @@
 
     document.getElementById('entry-form').addEventListener('submit', (ev) => {
       ev.preventDefault();
+      if (!isSignedInOrGuest()) {
+        authState.pendingRoute = 'home';
+        showToast('Please sign in or continue as Guest');
+        navigate('login');
+        return;
+      }
       const matErr = document.getElementById('home-material-error');
       const costErr = document.getElementById('entry-cost-error');
       const qtyErr = document.getElementById('entry-qty-error');
@@ -1955,7 +2039,43 @@
 
   function renderSettings() {
     const s = state.settings;
+    const accountSection = authState.user
+      ? `<section class="card" style="margin-bottom:12px">
+          <div class="account-card">
+            ${authState.user.image
+              ? `<img class="account-avatar" src="${escapeHTML(authState.user.image)}" alt="${escapeHTML(authState.user.name || 'User')}" />`
+              : `<div class="account-avatar">${escapeHTML((authState.user.name || authState.user.email || 'U').charAt(0).toUpperCase())}</div>`}
+            <div class="account-meta">
+              <div class="account-name">${escapeHTML(authState.user.name || 'Account')}</div>
+              <div class="account-email">${escapeHTML(authState.user.email || '')}</div>
+              <span class="verify-pill ${authState.user.emailVerified ? 'is-verified' : 'is-pending'}">
+                ${authState.user.emailVerified ? '✓ Verified' : 'Email not verified'}
+              </span>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${!authState.user.emailVerified ? `<button type="button" class="btn btn-secondary btn-sm" id="settings-verify-btn">Verify Email</button>` : ''}
+            <button type="button" class="btn btn-danger-outline btn-sm" id="settings-logout-btn" style="flex:1">Log out</button>
+          </div>
+        </section>`
+      : authState.isGuest
+      ? `<section class="card" style="margin-bottom:12px">
+          <div class="account-card">
+            <div class="account-avatar">G</div>
+            <div class="account-meta">
+              <div class="account-name">Guest Mode</div>
+              <div class="account-email">Data stored only on this device</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn btn-primary btn-sm" id="settings-signin-btn" style="flex:1">Sign In / Sync</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="settings-logout-btn">Exit Guest</button>
+          </div>
+        </section>`
+      : '';
+
     viewRoot.innerHTML = `
+      ${accountSection}
       <section class="card">
         <div class="setting-row">
           <div class="setting-header">
@@ -2014,6 +2134,35 @@
     fontSlider.addEventListener('change', saveSettings);
 
     document.getElementById('btn-edit-spends').addEventListener('click', () => navigate('edit-date', { pushFromSub: true }));
+    const sLogout = document.getElementById('settings-logout-btn');
+    if (sLogout) sLogout.addEventListener('click', handleLogout);
+    const sSignIn = document.getElementById('settings-signin-btn');
+    if (sSignIn) sSignIn.addEventListener('click', () => navigate('login'));
+    const sVerify = document.getElementById('settings-verify-btn');
+    if (sVerify) {
+      sVerify.addEventListener('click', async () => {
+        sVerify.disabled = true;
+        sVerify.textContent = 'Sending…';
+        try {
+          const res = await fetch('/api/auth/send-verification-email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({
+              email: authState.user.email,
+              callbackURL: `${window.location.origin}/#home`
+            })
+          });
+          if (!res.ok) throw new Error('Could not send verification email');
+          showToast('Verification email requested');
+        } catch (err) {
+          showToast('Email sending is not configured yet');
+        } finally {
+          sVerify.disabled = false;
+          sVerify.textContent = 'Verify Email';
+        }
+      });
+    }
   }
 
   importFileInput.addEventListener('change', (ev) => {
@@ -2300,6 +2449,456 @@
     `;
   }
 
+  /* ---------- Better Auth Client State & Views (No localStorage auth!) ---------- */
+  const authState = {
+    user: null,
+    session: null,
+    isGuest: false,
+    checked: false,
+    googleEnabled: false,
+    pendingRoute: null
+  };
+
+  function startGuestSession() {
+    authState.isGuest = true;
+    authState.user = null;
+    authState.session = null;
+    authState.checked = true;
+    loadState();
+    syncStateLabel = 'Guest (Local)';
+    updateBadge();
+    updateSyncFooter();
+    const nextRoute = authState.pendingRoute || 'home';
+    authState.pendingRoute = null;
+    showToast('Signed in as Guest (saved on this device)');
+    navigate(nextRoute, { replace: true });
+  }
+
+  const GOOGLE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/><path fill="#FBBC05" d="M5.27 14.29A7.2 7.2 0 0 1 4.91 12c0-.79.14-1.57.36-2.29V6.62H1.29A11.98 11.98 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l3.98-3.09z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/></svg>';
+  const EYE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+  const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.77 21.77 0 0 1 5.06-5.94M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 7 11 7a21.77 21.77 0 0 1-3.17 4.4M1 1l22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+
+  function wirePasswordToggle(btnId, inputId) {
+    const btn = document.getElementById(btnId);
+    const input = document.getElementById(inputId);
+    if (!btn || !input) return;
+    btn.addEventListener('click', () => {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.innerHTML = show ? EYE_OFF_SVG : EYE_SVG;
+      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    });
+  }
+
+  async function fetchAuthProviders() {
+    if (!cloudEnabled) return;
+    try {
+      const res = await fetch('/api/auth/providers', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        authState.googleEnabled = Boolean(data.google);
+      }
+    } catch (e) {}
+  }
+
+  async function fetchAuthSession() {
+    if (!cloudEnabled) {
+      authState.checked = true;
+      return null;
+    }
+    try {
+      const res = await fetch('/api/auth/get-session', {
+        credentials: 'include',
+        cache: 'no-store'
+      });
+      if (res.ok) {
+        const data = await res.json();
+        authState.user = (data && data.user) || null;
+        authState.session = (data && data.session) || null;
+      } else {
+        authState.user = null;
+        authState.session = null;
+      }
+    } catch (e) {
+      // Keep current state when offline
+    } finally {
+      authState.checked = true;
+    }
+    return authState.user;
+  }
+
+  async function startGoogleAuth(alertEl) {
+    if (!cloudEnabled) {
+      if (alertEl) {
+        alertEl.className = 'auth-alert is-error';
+        alertEl.textContent = 'Google sign-in requires the deployed Vercel server.';
+        alertEl.hidden = false;
+      }
+      return;
+    }
+    try {
+      const res = await fetch('/api/auth/sign-in/social', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          provider: 'google',
+          callbackURL: `${window.location.origin}/#home`
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.url) {
+        window.location.href = data.url;
+        return;
+      }
+      throw new Error(data.message || data.error || 'Google OAuth is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel.');
+    } catch (err) {
+      if (alertEl) {
+        alertEl.className = 'auth-alert is-error';
+        alertEl.textContent = err.message || 'Unable to start Google sign-in';
+        alertEl.hidden = false;
+      }
+    }
+  }
+
+  async function handleLogout() {
+    const wasGuest = authState.isGuest;
+    if (!wasGuest && cloudEnabled) {
+      try {
+        await fetch('/api/auth/sign-out', {
+          method: 'POST',
+          credentials: 'include'
+        });
+      } catch (e) {}
+    }
+    authState.user = null;
+    authState.session = null;
+    authState.isGuest = false;
+    if (!wasGuest) {
+      state.entries = [];
+      lastCloudSignature = '';
+    }
+    syncStateLabel = 'Signed out';
+    updateBadge();
+    updateSyncFooter();
+    showToast(wasGuest ? 'Exited Guest Mode' : 'Logged out successfully');
+    navigate('login', { replace: true });
+  }
+
+  function renderLogin() {
+    viewRoot.innerHTML = `
+      <div class="auth-page">
+        <section class="auth-card">
+          <div class="auth-brand">
+            <img class="auth-logo" src="logo.png" alt="BuildRx logo" />
+            <h1 class="auth-title">Welcome back</h1>
+            <p class="auth-subtitle">Sign in to your BuildRx account</p>
+          </div>
+          <div id="login-alert" class="auth-alert is-error" hidden></div>
+          <form id="login-form" class="entry-form">
+            <div class="field">
+              <label class="field-label" for="login-email">Email</label>
+              <input type="email" id="login-email" class="input" placeholder="you@example.com" autocomplete="email" required />
+            </div>
+            <div class="field">
+              <label class="field-label" for="login-password">Password</label>
+              <div class="password-wrap">
+                <input type="password" id="login-password" class="input" placeholder="Enter password" autocomplete="current-password" required />
+                <button type="button" class="password-toggle" id="login-pw-toggle" aria-label="Show password">${EYE_SVG}</button>
+              </div>
+            </div>
+            <div class="auth-row">
+              <label class="auth-check">
+                <input type="checkbox" id="login-remember" checked />
+                <span>Remember me</span>
+              </label>
+              <button type="button" class="auth-link" id="go-forgot">Forgot password?</button>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block" id="login-submit">Sign In</button>
+          </form>
+          <div class="auth-divider">or</div>
+          <button type="button" class="btn-google" id="login-google">${GOOGLE_SVG}<span>Continue with Google</span></button>
+          <button type="button" class="btn-guest" id="login-guest">Continue as Guest (Local only)</button>
+          <div class="auth-switch">
+            Don't have an account? <button type="button" class="auth-link" id="go-register">Create account</button>
+          </div>
+        </section>
+      </div>
+    `;
+
+    wirePasswordToggle('login-pw-toggle', 'login-password');
+    const alertEl = document.getElementById('login-alert');
+    document.getElementById('go-register').addEventListener('click', () => navigate('register', { replace: true }));
+    document.getElementById('go-forgot').addEventListener('click', () => navigate('forgot-password'));
+    document.getElementById('login-google').addEventListener('click', () => startGoogleAuth(alertEl));
+    document.getElementById('login-guest').addEventListener('click', startGuestSession);
+
+    document.getElementById('login-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      alertEl.hidden = true;
+      const submitBtn = document.getElementById('login-submit');
+      const email = document.getElementById('login-email').value.trim();
+      const password = document.getElementById('login-password').value;
+      const rememberMe = document.getElementById('login-remember').checked;
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Signing in…';
+      try {
+        const res = await fetch('/api/auth/sign-in/email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ email, password, rememberMe })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.message || data.error || 'Invalid email or password');
+        }
+        await fetchAuthSession();
+        await cloudFetchEntries();
+        const nextRoute = authState.pendingRoute || 'home';
+        authState.pendingRoute = null;
+        showToast(`Welcome, ${authState.user?.name || email}!`);
+        navigate(nextRoute, { replace: true });
+      } catch (err) {
+        alertEl.className = 'auth-alert is-error';
+        alertEl.textContent = err.message || 'Sign in failed';
+        alertEl.hidden = false;
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Sign In';
+      }
+    });
+  }
+
+  function renderRegister() {
+    viewRoot.innerHTML = `
+      <div class="auth-page">
+        <section class="auth-card">
+          <div class="auth-brand">
+            <img class="auth-logo" src="logo.png" alt="BuildRx logo" />
+            <h1 class="auth-title">Create your account</h1>
+            <p class="auth-subtitle">Start tracking & syncing project spends</p>
+          </div>
+          <div id="reg-alert" class="auth-alert is-error" hidden></div>
+          <form id="register-form" class="entry-form">
+            <div class="field">
+              <label class="field-label" for="reg-name">Full name</label>
+              <input type="text" id="reg-name" class="input" placeholder="Your full name" autocomplete="name" required />
+            </div>
+            <div class="field">
+              <label class="field-label" for="reg-email">Email</label>
+              <input type="email" id="reg-email" class="input" placeholder="you@example.com" autocomplete="email" required />
+            </div>
+            <div class="field">
+              <label class="field-label" for="reg-password">Password</label>
+              <div class="password-wrap">
+                <input type="password" id="reg-password" class="input" placeholder="At least 8 characters" minlength="8" autocomplete="new-password" required />
+                <button type="button" class="password-toggle" id="reg-pw-toggle" aria-label="Show password">${EYE_SVG}</button>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="reg-confirm">Confirm password</label>
+              <div class="password-wrap">
+                <input type="password" id="reg-confirm" class="input" placeholder="Re-enter password" minlength="8" autocomplete="new-password" required />
+                <button type="button" class="password-toggle" id="reg-confirm-toggle" aria-label="Show password">${EYE_SVG}</button>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block" id="reg-submit">Create Account</button>
+          </form>
+          <div class="auth-divider">or</div>
+          <button type="button" class="btn-google" id="reg-google">${GOOGLE_SVG}<span>Sign up with Google</span></button>
+          <button type="button" class="btn-guest" id="reg-guest">Continue as Guest (Local only)</button>
+          <div class="auth-switch">
+            Already have an account? <button type="button" class="auth-link" id="go-login">Sign in</button>
+          </div>
+        </section>
+      </div>
+    `;
+
+    wirePasswordToggle('reg-pw-toggle', 'reg-password');
+    wirePasswordToggle('reg-confirm-toggle', 'reg-confirm');
+    const alertEl = document.getElementById('reg-alert');
+    document.getElementById('go-login').addEventListener('click', () => navigate('login', { replace: true }));
+    document.getElementById('reg-google').addEventListener('click', () => startGoogleAuth(alertEl));
+    document.getElementById('reg-guest').addEventListener('click', startGuestSession);
+
+    document.getElementById('register-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      alertEl.hidden = true;
+      const name = document.getElementById('reg-name').value.trim();
+      const email = document.getElementById('reg-email').value.trim();
+      const password = document.getElementById('reg-password').value;
+      const confirm = document.getElementById('reg-confirm').value;
+
+      if (password !== confirm) {
+        alertEl.className = 'auth-alert is-error';
+        alertEl.textContent = 'Passwords do not match';
+        alertEl.hidden = false;
+        return;
+      }
+
+      const submitBtn = document.getElementById('reg-submit');
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Creating account…';
+      try {
+        const res = await fetch('/api/auth/sign-up/email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ name, email, password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.message || data.error || 'Could not create account');
+        }
+        await fetchAuthSession();
+        await cloudFetchEntries();
+        showToast('Account created!');
+        const nextRoute = authState.pendingRoute || 'home';
+        authState.pendingRoute = null;
+        navigate(nextRoute, { replace: true });
+      } catch (err) {
+        alertEl.className = 'auth-alert is-error';
+        alertEl.textContent = err.message || 'Registration failed';
+        alertEl.hidden = false;
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Create Account';
+      }
+    });
+  }
+
+  function renderForgotPassword() {
+    viewRoot.innerHTML = `
+      <div class="auth-page">
+        <section class="auth-card">
+          <div class="auth-brand">
+            <img class="auth-logo" src="logo.png" alt="BuildRx logo" />
+            <h1 class="auth-title">Forgot password?</h1>
+            <p class="auth-subtitle">We'll send a reset link to your email</p>
+          </div>
+          <div id="forgot-alert" class="auth-alert is-success" hidden></div>
+          <form id="forgot-form" class="entry-form">
+            <div class="field">
+              <label class="field-label" for="forgot-email">Email</label>
+              <input type="email" id="forgot-email" class="input" placeholder="you@example.com" autocomplete="email" required />
+            </div>
+            <button type="submit" class="btn btn-primary btn-block" id="forgot-submit">Send Reset Link</button>
+          </form>
+          <div class="auth-switch">
+            <button type="button" class="auth-link" id="forgot-back">Back to Sign In</button>
+          </div>
+        </section>
+      </div>
+    `;
+
+    const alertEl = document.getElementById('forgot-alert');
+    document.getElementById('forgot-back').addEventListener('click', () => navigate('login', { replace: true }));
+    document.getElementById('forgot-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      alertEl.hidden = true;
+      const email = document.getElementById('forgot-email').value.trim();
+      const btn = document.getElementById('forgot-submit');
+      btn.disabled = true;
+      btn.textContent = 'Sending…';
+      try {
+        const res = await fetch('/api/auth/request-password-reset', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email,
+            redirectTo: `${window.location.origin}/#reset-password`
+          })
+        });
+        if (!res.ok) throw new Error('Unable to send reset link right now');
+        alertEl.className = 'auth-alert is-success';
+        alertEl.textContent = 'If an account exists for that email, a password reset link has been sent.';
+        alertEl.hidden = false;
+      } catch (err) {
+        alertEl.className = 'auth-alert is-error';
+        alertEl.textContent = err.message || 'Request failed';
+        alertEl.hidden = false;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Send Reset Link';
+      }
+    });
+  }
+
+  function renderResetPassword() {
+    const queryPart = window.location.search || (window.location.hash.includes('?') ? window.location.hash.split('?')[1] : '');
+    const params = new URLSearchParams(queryPart);
+    const token = params.get('token') || '';
+
+    viewRoot.innerHTML = `
+      <div class="auth-page">
+        <section class="auth-card">
+          <div class="auth-brand">
+            <img class="auth-logo" src="logo.png" alt="BuildRx logo" />
+            <h1 class="auth-title">Set new password</h1>
+            <p class="auth-subtitle">Choose a strong password for your account</p>
+          </div>
+          <div id="reset-alert" class="auth-alert is-error" ${token ? 'hidden' : ''}>${token ? '' : 'Missing or invalid reset token. Please request a new reset link.'}</div>
+          <form id="reset-form" class="entry-form">
+            <div class="field">
+              <label class="field-label" for="reset-password">New password</label>
+              <div class="password-wrap">
+                <input type="password" id="reset-password" class="input" placeholder="At least 8 characters" minlength="8" autocomplete="new-password" required />
+                <button type="button" class="password-toggle" id="reset-pw-toggle" aria-label="Show password">${EYE_SVG}</button>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="reset-confirm">Confirm password</label>
+              <input type="password" id="reset-confirm" class="input" placeholder="Re-enter password" minlength="8" autocomplete="new-password" required />
+            </div>
+            <button type="submit" class="btn btn-primary btn-block" id="reset-submit" ${token ? '' : 'disabled'}>Reset Password</button>
+          </form>
+          <div class="auth-switch">
+            <button type="button" class="auth-link" id="reset-back">Back to Sign In</button>
+          </div>
+        </section>
+      </div>
+    `;
+
+    wirePasswordToggle('reset-pw-toggle', 'reset-password');
+    const alertEl = document.getElementById('reset-alert');
+    document.getElementById('reset-back').addEventListener('click', () => navigate('login', { replace: true }));
+    document.getElementById('reset-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      alertEl.hidden = true;
+      const newPassword = document.getElementById('reset-password').value;
+      const confirm = document.getElementById('reset-confirm').value;
+      if (newPassword !== confirm) {
+        alertEl.className = 'auth-alert is-error';
+        alertEl.textContent = 'Passwords do not match';
+        alertEl.hidden = false;
+        return;
+      }
+      const btn = document.getElementById('reset-submit');
+      btn.disabled = true;
+      btn.textContent = 'Updating…';
+      try {
+        const res = await fetch('/api/auth/reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ newPassword, token })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.message || data.error || 'Could not reset password');
+        showToast('Password updated! Please sign in.');
+        navigate('login', { replace: true });
+      } catch (err) {
+        alertEl.className = 'auth-alert is-error';
+        alertEl.textContent = err.message || 'Reset failed';
+        alertEl.hidden = false;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Reset Password';
+      }
+    });
+  }
+
   /* ---------- Live Cloud Sync (Vercel + Neon Postgres) ---------- */
   const CLOUD_API = '/api/entries';
   const cloudEnabled = location.protocol === 'http:' || location.protocol === 'https:';
@@ -2320,10 +2919,18 @@
   }
 
   async function cloudFetchEntries() {
-    if (!cloudEnabled || syncInFlight || !navigator.onLine) return;
+    if (!cloudEnabled || !authState.user || syncInFlight || !navigator.onLine) return;
     syncInFlight = true;
     try {
-      const res = await fetch(CLOUD_API, { cache: 'no-store' });
+      const res = await fetch(CLOUD_API, { cache: 'no-store', credentials: 'include' });
+      if (res.status === 401) {
+        authState.user = null;
+        authState.session = null;
+        syncStateLabel = 'Signed out';
+        updateSyncFooter();
+        if (PROTECTED_ROUTES.has(state.route)) navigate('login', { replace: true });
+        return;
+      }
       if (!res.ok) throw new Error('Sync HTTP ' + res.status);
       const data = await res.json();
       syncStateLabel = 'Live Sync';
@@ -2380,11 +2987,12 @@
   }
 
   async function cloudSaveEntry(entry) {
-    if (!cloudEnabled) return;
+    if (!cloudEnabled || !authState.user) return;
     try {
       const res = await fetch(CLOUD_API, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify(entry)
       });
       if (!res.ok) throw new Error('Save failed');
@@ -2399,11 +3007,12 @@
   }
 
   async function cloudUpdateEntry(entry) {
-    if (!cloudEnabled) return;
+    if (!cloudEnabled || !authState.user) return;
     try {
       const res = await fetch(CLOUD_API, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify(entry)
       });
       if (!res.ok) throw new Error('Update failed');
@@ -2418,10 +3027,11 @@
   }
 
   async function cloudDeleteEntry(id) {
-    if (!cloudEnabled) return;
+    if (!cloudEnabled || !authState.user) return;
     try {
       const res = await fetch(`${CLOUD_API}?id=${encodeURIComponent(id)}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        credentials: 'include'
       });
       if (!res.ok) throw new Error('Delete failed');
       lastCloudSignature = computeSignature(state.entries);
@@ -2439,24 +3049,46 @@
   applyTheme(state.settings.theme);
   applyFontScale(state.settings.fontScale);
 
-  const initialHash = (window.location.hash || '#home').slice(1);
-  const startRoute = Object.prototype.hasOwnProperty.call(ROUTE_TITLES, initialHash) ? initialHash : 'home';
-  state.route = startRoute;
+  const rawHash = (window.location.hash || '').slice(1).split('?')[0];
+  const requestedRoute = Object.prototype.hasOwnProperty.call(ROUTE_TITLES, rawHash) ? rawHash : '';
+  // Always open on the Login screen first until signed in or Guest is chosen
+  const initialRoute = PUBLIC_ROUTES.has(requestedRoute) ? requestedRoute : 'login';
+  state.route = initialRoute;
   updateChrome();
   renderCurrentView();
   lastCloudSignature = computeSignature(state.entries);
 
-  // Start live Neon Postgres sync across all devices
+  // Check Better Auth server session & start live Neon Postgres sync when signed in
   if (cloudEnabled) {
-    cloudFetchEntries();
+    Promise.all([fetchAuthSession(), fetchAuthProviders()]).then(() => {
+      if (authState.user) {
+        syncStateLabel = 'Live Sync';
+        cloudFetchEntries();
+        // If user already has an active session, take them straight into the app
+        if (AUTH_ROUTES.has(state.route) && state.route !== 'reset-password') {
+          navigate(requestedRoute && !AUTH_ROUTES.has(requestedRoute) ? requestedRoute : 'home', { replace: true });
+        } else if (requestedRoute && requestedRoute !== state.route) {
+          navigate(requestedRoute, { replace: true });
+        } else {
+          renderCurrentView();
+        }
+      } else {
+        syncStateLabel = 'Signed out';
+        if (!PUBLIC_ROUTES.has(state.route)) {
+          authState.pendingRoute = requestedRoute || 'home';
+          navigate('login', { replace: true });
+        }
+      }
+      updateSyncFooter();
+    });
     setInterval(() => {
-      if (!document.hidden && navigator.onLine) cloudFetchEntries();
+      if (!document.hidden && navigator.onLine && authState.user) cloudFetchEntries();
     }, 5000);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) cloudFetchEntries();
+      if (!document.hidden && authState.user) cloudFetchEntries();
     });
-    window.addEventListener('focus', () => cloudFetchEntries());
-    window.addEventListener('online', () => cloudFetchEntries());
+    window.addEventListener('focus', () => { if (authState.user) cloudFetchEntries(); });
+    window.addEventListener('online', () => { if (authState.user) cloudFetchEntries(); });
   }
 
   // Register Service Worker for instant offline smartphone loading

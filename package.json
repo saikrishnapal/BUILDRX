@@ -4,6 +4,8 @@
   "private": true,
   "description": "BuildRx — Fast smartphone project spend tracker with Vercel + Neon real-time sync",
   "dependencies": {
-    "@neondatabase/serverless": "^0.10.4"
+    "@neondatabase/serverless": "^0.10.4",
+    "better-auth": "^1.7.32",
+    "pg": "^8.23.1"
   }
 }

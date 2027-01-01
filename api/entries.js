@@ -52,10 +52,25 @@ function mapRow(r) {
   };
 }
 
+async function getAuthenticatedSession(req) {
+  const [{ auth }, { fromNodeHeaders }] = await Promise.all([
+    import('../lib/auth.mjs'),
+    import('better-auth/node')
+  ]);
+  return auth.api.getSession({
+    headers: fromNodeHeaders(req.headers)
+  });
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
 
   try {
+    const session = await getAuthenticatedSession(req);
+    if (!session || !session.user) {
+      return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+    }
+
     const sql = getSql();
     await ensureSchema(sql);
 
