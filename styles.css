@@ -2258,3 +2258,122 @@ html[data-theme="dark"] .payment-item-amt {
 .account-card.is-clickable:active {
   transform: scale(0.985);
 }
+
+/* =====================================================================
+   Single-Screen No-Scroll Home Layout on Mobile (< 768px)
+   ===================================================================== */
+@media (max-width: 767px) {
+  body.is-home-route .main-content {
+    padding: 8px 12px calc(var(--bottomnav-h) + var(--safe-bottom) + 14px);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+
+  body.is-home-route .auth-banner,
+  body.is-home-route .room-bar {
+    padding: 7px 12px;
+    margin-bottom: 8px;
+    border-radius: 14px;
+  }
+
+  body.is-home-route .auth-banner-text {
+    font-size: 0.76rem;
+  }
+
+  body.is-home-route .auth-banner .btn-sm,
+  body.is-home-route .room-bar .btn-sm {
+    min-height: 30px;
+    padding: 4px 12px;
+    font-size: 0.76rem;
+  }
+
+  body.is-home-route .home-stats {
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  body.is-home-route .stat-chip {
+    padding: 8px 12px;
+    gap: 1px;
+    border-radius: 14px;
+  }
+
+  body.is-home-route .stat-chip-label {
+    font-size: 0.64rem;
+  }
+
+  body.is-home-route .stat-chip-val {
+    font-size: 1.04rem;
+  }
+
+  body.is-home-route .card {
+    padding: 12px 14px 13px;
+    border-radius: 18px;
+  }
+
+  body.is-home-route .section-heading {
+    margin-bottom: 8px;
+  }
+
+  body.is-home-route .section-title {
+    font-size: 1.02rem;
+  }
+
+  body.is-home-route .section-sub {
+    display: none;
+  }
+
+  body.is-home-route .entry-form {
+    gap: 9px;
+  }
+
+  body.is-home-route .field {
+    gap: 3px;
+  }
+
+  body.is-home-route .field-label {
+    font-size: 0.75rem;
+  }
+
+  body.is-home-route .field-hint {
+    font-size: 0.7rem;
+  }
+
+  body.is-home-route .input,
+  body.is-home-route .select,
+  body.is-home-route input[type="date"],
+  body.is-home-route input[type="date"].input {
+    min-height: 39px;
+    height: 39px;
+    padding: 6px 12px;
+    font-size: 0.92rem;
+    line-height: 24px;
+  }
+
+  body.is-home-route .combobox-input {
+    min-height: 37px;
+    padding: 6px 10px;
+    font-size: 0.92rem;
+  }
+
+  body.is-home-route .combobox-toggle {
+    width: 38px;
+  }
+
+  body.is-home-route .segmented {
+    padding: 3px;
+  }
+
+  body.is-home-route .seg-btn {
+    min-height: 32px;
+    font-size: 0.84rem;
+  }
+
+  body.is-home-route #btn-save-entry {
+    min-height: 41px;
+    margin-top: 2px;
+    padding: 8px 16px;
+    font-size: 0.92rem;
+  }
+}

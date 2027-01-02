@@ -653,6 +653,7 @@
     const isAuthRoute = AUTH_ROUTES.has(state.route);
     document.body.classList.toggle('is-auth-route', isAuthRoute);
     const isHome = state.route === 'home';
+    document.body.classList.toggle('is-home-route', isHome);
     headerLeftIcon.innerHTML = (isHome || state.route === 'login') ? ICONS.menu : ICONS.back;
     headerLeftBtn.style.visibility = state.route === 'login' ? 'hidden' : 'visible';
     headerLeftBtn.setAttribute('aria-label', isHome ? 'Open navigation menu' : 'Go back');
