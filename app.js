@@ -164,6 +164,7 @@
     partialSearch: '',
     partialReturnRoute: 'partial-list',
     analysisFilter: 'all', // all | paid | unpaid
+    analysisGroup: 'material', // material | supplier
     analysisSelectedKey: null,
     analysisExcludedKeys: new Set(),
     analysisSort: 'high', // high | low | name
@@ -2016,7 +2017,7 @@
     const totalAll = filtered.reduce((s, e) => s + mapAmt(e), 0);
     const groupsMap = new Map();
     for (const e of filtered) {
-      const key = e.material || 'Other';
+      const key = (state.analysisGroup === 'supplier' ? e.supplier : e.material) || 'Other';
       const cur = groupsMap.get(key) || { key, value: 0, count: 0 };
       cur.value += mapAmt(e);
       cur.count += 1;
@@ -2045,10 +2046,14 @@
 
     viewRoot.innerHTML = `
       <section class="card" style="padding:12px 14px; margin-bottom:12px">
-        <div class="segmented segmented-3">
+        <div class="segmented segmented-3" style="margin-bottom:10px">
           <button type="button" class="seg-btn ${state.analysisFilter === 'all' ? 'active-neutral' : ''}" data-af="all">Total</button>
           <button type="button" class="seg-btn ${state.analysisFilter === 'paid' ? 'active-paid' : ''}" data-af="paid">Paid</button>
           <button type="button" class="seg-btn ${state.analysisFilter === 'unpaid' ? 'active-unpaid' : ''}" data-af="unpaid">Unpaid</button>
+        </div>
+        <div class="segmented">
+          <button type="button" class="seg-btn ${state.analysisGroup === 'material' ? 'active-neutral' : ''}" data-ag="material">By Material</button>
+          <button type="button" class="seg-btn ${state.analysisGroup === 'supplier' ? 'active-neutral' : ''}" data-ag="supplier">By Supplier</button>
         </div>
       </section>
 
@@ -2121,6 +2126,15 @@
       btn.addEventListener('click', () => {
         state.analysisFilter = btn.getAttribute('data-af');
         state.analysisSelectedKey = null;
+        renderAnalysis();
+      });
+    });
+
+    viewRoot.querySelectorAll('[data-ag]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.analysisGroup = btn.getAttribute('data-ag');
+        state.analysisSelectedKey = null;
+        state.analysisExcludedKeys.clear();
         renderAnalysis();
       });
     });
