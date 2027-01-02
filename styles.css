@@ -288,7 +288,15 @@ button { cursor: pointer; }
 
 .icon-btn:hover { background: rgba(255, 255, 255, 0.22); }
 .icon-btn:active { transform: scale(0.92); }
-.icon-btn svg { width: 20px; height: 20px; }
+.icon-btn svg { display: block; width: 20px; height: 20px; }
+#header-left-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  width: 20px;
+  height: 20px;
+}
 
 .bell-btn .badge {
   position: absolute;
@@ -312,7 +320,7 @@ button { cursor: pointer; }
    ========================================================= */
 .main-content {
   flex: 1;
-  padding: 16px 14px calc(var(--bottomnav-h) + var(--safe-bottom) + 26px);
+  padding: 16px 14px calc(var(--bottomnav-h) + var(--safe-bottom) + 36px);
   outline: none;
 }
 
@@ -844,8 +852,8 @@ html[data-theme="dark"] .stat-chip-val.is-unpaid { color: var(--accent-gold); }
 /* =========================================================
    Forms & Inputs
    ========================================================= */
-.entry-form { display: flex; flex-direction: column; gap: 14px; }
-.field { display: flex; flex-direction: column; gap: 6px; position: relative; }
+.entry-form { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.field { display: flex; flex-direction: column; gap: 6px; position: relative; min-width: 0; }
 .field-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .field-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .field-label { font-size: 0.82rem; font-weight: 650; color: var(--ink-secondary); }
@@ -854,7 +862,10 @@ html[data-theme="dark"] .stat-chip-val.is-unpaid { color: var(--accent-gold); }
 
 .input,
 .select {
+  display: block;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 46px;
   padding: 10px 14px;
   border: 1px solid var(--border-strong);
@@ -864,6 +875,21 @@ html[data-theme="dark"] .stat-chip-val.is-unpaid { color: var(--accent-gold); }
   font-size: 0.96rem;
   outline: none;
   transition: background-color 140ms var(--ease), border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+
+input[type="date"],
+input[type="date"].input {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 46px;
+  height: 46px;
+  line-height: 24px;
+  text-align: left;
+}
+
+input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+  min-height: 1.2em;
 }
 
 .input::placeholder { color: var(--ink-muted); }

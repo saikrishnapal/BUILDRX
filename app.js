@@ -441,7 +441,7 @@
     ];
     const accountHTML = authState.user
       ? `<div class="drawer-account">
-          <div class="account-card">
+          <div class="account-card is-clickable" id="drawer-open-profile" role="button" tabindex="0" aria-label="Open profile">
             ${authState.user.image
               ? `<img class="account-avatar" src="${escapeHTML(authState.user.image)}" alt="${escapeHTML(authState.user.name || 'User')}" />`
               : `<div class="account-avatar">${escapeHTML((authState.user.name || authState.user.email || 'U').charAt(0).toUpperCase())}</div>`}
@@ -449,17 +449,19 @@
               <div class="account-name">${escapeHTML(authState.user.name || 'Account')}</div>
               <div class="account-email">${escapeHTML(authState.user.email || '')}</div>
             </div>
+            <span class="tile-chevron" style="color:var(--ink-muted)">${ICONS.chevronRight}</span>
           </div>
           <button type="button" class="btn btn-secondary btn-sm btn-block" id="drawer-logout-btn">Log out</button>
         </div>`
       : authState.isGuest
       ? `<div class="drawer-account">
-          <div class="account-card">
+          <div class="account-card is-clickable" id="drawer-open-profile" role="button" tabindex="0" aria-label="Open profile">
             <div class="account-avatar">G</div>
             <div class="account-meta">
-              <div class="account-name">Guest Mode</div>
-              <div class="account-email">Saved locally on this device</div>
+              <div class="account-name">${escapeHTML(getProfileExtra().name || 'Guest Mode')}</div>
+              <div class="account-email">${escapeHTML(getProfileExtra().email || 'Saved locally on this device')}</div>
             </div>
+            <span class="tile-chevron" style="color:var(--ink-muted)">${ICONS.chevronRight}</span>
           </div>
           <div style="display:flex;gap:6px">
             <button type="button" class="btn btn-primary btn-sm" style="flex:1" id="drawer-login-btn">Sign In</button>
@@ -480,6 +482,14 @@
       </button>`
       )
       .join('');
+    const dOpenProfile = document.getElementById('drawer-open-profile');
+    if (dOpenProfile) {
+      const openProf = () => { closeDrawer(); navigate('profile', { pushFromSub: true }); };
+      dOpenProfile.addEventListener('click', openProf);
+      dOpenProfile.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openProf(); }
+      });
+    }
     const dLogin = document.getElementById('drawer-login-btn');
     if (dLogin) dLogin.addEventListener('click', () => { closeDrawer(); navigate('login'); });
     const dLogout = document.getElementById('drawer-logout-btn');
@@ -667,7 +677,7 @@
   const topbarUserBtn = document.getElementById('btn-topbar-user');
   if (topbarUserBtn) {
     topbarUserBtn.addEventListener('click', () => {
-      if (isSignedInOrGuest()) navigate('settings');
+      if (isSignedInOrGuest()) navigate('profile', { pushFromSub: true });
       else navigate('login');
     });
   }
