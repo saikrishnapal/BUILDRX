@@ -1,4 +1,4 @@
-const CACHE_NAME = 'buildrx-v19';
+const CACHE_NAME = 'buildrx-v20';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './manifest.json', './logo.png'];
 
 self.addEventListener('install', (event) => {

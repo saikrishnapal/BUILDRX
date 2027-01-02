@@ -506,6 +506,7 @@
     'report-material': 'Report (By Material)',
     'report-view': 'Report',
     settings: 'Settings',
+    profile: 'Profile',
     'edit-date': 'Edit Spends',
     'edit-list': 'Select Spend',
     'edit-item': 'Edit Spend',
@@ -523,7 +524,7 @@
 
   const PROTECTED_ROUTES = new Set([
     'rooms', 'spends', 'unpaid', 'analysis', 'report-date', 'report-supplier',
-    'report-material', 'report-view', 'settings', 'edit-date', 'edit-list', 'edit-item',
+    'report-material', 'report-view', 'settings', 'profile', 'edit-date', 'edit-list', 'edit-item',
     'partial-pay', 'partial-date', 'partial-list', 'partial-detail'
   ]);
 
@@ -536,6 +537,7 @@
     'report-material': 'spends',
     'report-view': 'spends',
     settings: 'home',
+    profile: 'settings',
     'edit-date': 'settings',
     'edit-list': 'edit-date',
     'edit-item': 'edit-list',
@@ -554,7 +556,7 @@
   function getActiveBottomTab(route) {
     if (route === 'home') return 'home';
     if (['spends', 'analysis', 'report-date', 'report-supplier', 'report-material', 'report-view', 'unpaid', 'partial-pay', 'partial-date', 'partial-list', 'partial-detail'].includes(route)) return 'spends';
-    if (['settings', 'edit-date', 'edit-list', 'edit-item'].includes(route)) return 'settings';
+    if (['settings', 'profile', 'edit-date', 'edit-list', 'edit-item'].includes(route)) return 'settings';
     if (route === 'about') return 'about';
     return 'home';
   }
@@ -958,6 +960,7 @@
       case 'report-material': renderReportEntityList('material'); break;
       case 'report-view': renderReportView(); break;
       case 'settings': renderSettings(); break;
+      case 'profile': renderProfile(); break;
       case 'edit-date': renderEditDate(); break;
       case 'edit-list': renderEditList(); break;
       case 'edit-item': renderEditItem(); break;
@@ -2825,7 +2828,7 @@
     const s = state.settings;
     const accountSection = authState.user
       ? `<section class="card" style="margin-bottom:12px">
-          <div class="account-card">
+          <div class="account-card is-clickable" id="settings-open-profile" role="button" tabindex="0" aria-label="Open profile">
             ${authState.user.image
               ? `<img class="account-avatar" src="${escapeHTML(authState.user.image)}" alt="${escapeHTML(authState.user.name || 'User')}" />`
               : `<div class="account-avatar">${escapeHTML((authState.user.name || authState.user.email || 'U').charAt(0).toUpperCase())}</div>`}
@@ -2836,6 +2839,7 @@
                 ${authState.user.emailVerified ? '✓ Verified' : 'Email not verified'}
               </span>
             </div>
+            <span class="tile-chevron" style="color:var(--ink-muted)">${ICONS.chevronRight}</span>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             ${!authState.user.emailVerified ? `<button type="button" class="btn btn-secondary btn-sm" id="settings-verify-btn">Verify Email</button>` : ''}
@@ -2844,12 +2848,13 @@
         </section>`
       : authState.isGuest
       ? `<section class="card" style="margin-bottom:12px">
-          <div class="account-card">
+          <div class="account-card is-clickable" id="settings-open-profile" role="button" tabindex="0" aria-label="Open profile">
             <div class="account-avatar">G</div>
             <div class="account-meta">
-              <div class="account-name">Guest Mode</div>
-              <div class="account-email">Data stored only on this device</div>
+              <div class="account-name">${escapeHTML(getProfileExtra().name || 'Guest Mode')}</div>
+              <div class="account-email">${escapeHTML(getProfileExtra().email || 'Data stored only on this device')}</div>
             </div>
+            <span class="tile-chevron" style="color:var(--ink-muted)">${ICONS.chevronRight}</span>
           </div>
           <div style="display:flex;gap:8px">
             <button type="button" class="btn btn-primary btn-sm" id="settings-signin-btn" style="flex:1">Sign In / Sync</button>
@@ -2933,6 +2938,14 @@
     fontSlider.addEventListener('change', saveSettings);
 
     document.getElementById('btn-edit-spends').addEventListener('click', () => navigate('edit-date', { pushFromSub: true }));
+    const openProfileEl = document.getElementById('settings-open-profile');
+    if (openProfileEl) {
+      const goProfile = () => navigate('profile', { pushFromSub: true });
+      openProfileEl.addEventListener('click', goProfile);
+      openProfileEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goProfile(); }
+      });
+    }
     const sRoomsBtn = document.getElementById('btn-settings-rooms');
     if (sRoomsBtn) sRoomsBtn.addEventListener('click', () => navigate('rooms', { pushFromSub: true }));
     const sLogout = document.getElementById('settings-logout-btn');
@@ -2995,6 +3008,140 @@
     };
     reader.readAsText(file);
   });
+
+  /* ----- 9b. PROFILE SCREEN (from Settings Profile Icon) ----- */
+  const STORAGE_PROFILE = 'buildrx_profile_v1';
+  let profileEditing = false;
+
+  function getProfileExtra() {
+    try {
+      const raw = localStorage.getItem(STORAGE_PROFILE);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveProfileExtra(data) {
+    try {
+      localStorage.setItem(STORAGE_PROFILE, JSON.stringify(data));
+    } catch (e) {}
+  }
+
+  function renderProfile() {
+    const extra = getProfileExtra();
+    const isRealUser = Boolean(authState.user);
+    const displayName = isRealUser ? (authState.user.name || extra.name || 'User') : (extra.name || 'Guest User');
+    const displayEmail = isRealUser ? (authState.user.email || '') : (extra.email || 'Not added');
+    const displayPhone = extra.phone || 'Not added';
+    const userIconSVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
+
+    const avatarHTML = isRealUser && authState.user.image
+      ? `<img class="profile-avatar-lg" src="${escapeHTML(authState.user.image)}" alt="${escapeHTML(displayName)}" />`
+      : `<div class="profile-avatar-lg">${userIconSVG}</div>`;
+
+    if (profileEditing) {
+      viewRoot.innerHTML = `
+        <section class="card profile-card">
+          <div class="profile-hero">
+            ${avatarHTML}
+            <h1 class="profile-name">${escapeHTML(displayName)}</h1>
+          </div>
+          <form id="profile-edit-form" class="entry-form">
+            <div class="field">
+              <label class="field-label" for="prof-name">Name</label>
+              <input type="text" id="prof-name" class="input" value="${escapeHTML(displayName)}" required />
+            </div>
+            <div class="field">
+              <label class="field-label" for="prof-email">Email id</label>
+              <input type="email" id="prof-email" class="input" value="${escapeHTML(isRealUser ? (authState.user.email || '') : (extra.email || ''))}" ${isRealUser ? 'readonly' : 'placeholder="you@example.com"'} />
+            </div>
+            <div class="field">
+              <label class="field-label" for="prof-phone">Phone number</label>
+              <input type="tel" id="prof-phone" class="input" inputmode="tel" placeholder="+91 98765 43210" value="${escapeHTML(extra.phone || '')}" />
+            </div>
+            <div style="display:flex;gap:10px;margin-top:6px">
+              <button type="button" class="btn btn-secondary" style="flex:1" id="prof-cancel">Cancel</button>
+              <button type="submit" class="btn btn-primary" style="flex:1" id="prof-save">Save</button>
+            </div>
+          </form>
+        </section>
+      `;
+
+      document.getElementById('prof-cancel').addEventListener('click', () => {
+        profileEditing = false;
+        renderProfile();
+      });
+
+      document.getElementById('profile-edit-form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const newName = document.getElementById('prof-name').value.trim();
+        const newEmail = document.getElementById('prof-email').value.trim();
+        const newPhone = document.getElementById('prof-phone').value.trim();
+        if (!newName) { showToast('Name cannot be empty'); return; }
+
+        const saveBtn = document.getElementById('prof-save');
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Saving…';
+
+        saveProfileExtra({ name: newName, email: isRealUser ? authState.user.email : newEmail, phone: newPhone });
+
+        if (isRealUser && cloudEnabled && newName !== authState.user.name) {
+          try {
+            const res = await fetch('/api/auth/update-user', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify({ name: newName })
+            });
+            if (res.ok) {
+              authState.user.name = newName;
+            }
+          } catch (e) {}
+        }
+
+        profileEditing = false;
+        updateTopbarUser();
+        showToast('Profile updated');
+        renderProfile();
+      });
+      return;
+    }
+
+    viewRoot.innerHTML = `
+      <section class="card profile-card">
+        <div class="profile-hero">
+          ${avatarHTML}
+          <h1 class="profile-name">${escapeHTML(displayName)}</h1>
+        </div>
+
+        <div class="profile-info-list">
+          <div class="profile-info-row">
+            <span class="profile-info-label">Email id →</span>
+            <span class="profile-info-val">${escapeHTML(displayEmail)}</span>
+          </div>
+          <div class="profile-info-row">
+            <span class="profile-info-label">Phone number →</span>
+            <span class="profile-info-val">${escapeHTML(displayPhone)}</span>
+          </div>
+        </div>
+
+        <div class="profile-actions">
+          <button type="button" class="btn btn-secondary profile-edit-btn" id="profile-edit-btn">EDIT</button>
+          <button type="button" class="btn btn-danger-outline profile-logout-btn" id="profile-logout-btn">LOGOUT</button>
+        </div>
+      </section>
+    `;
+
+    document.getElementById('profile-edit-btn').addEventListener('click', () => {
+      profileEditing = true;
+      renderProfile();
+    });
+    document.getElementById('profile-logout-btn').addEventListener('click', () => {
+      profileEditing = false;
+      handleLogout();
+    });
+  }
 
   /* ----- 10. EDIT SPENDS (Date Picker -> List -> Edit Detail) ----- */
   function renderEditDate() {
